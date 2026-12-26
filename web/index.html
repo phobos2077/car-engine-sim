@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine simulator</title>
+<style>
+:root { color-scheme: dark; --bg: #0e0f10; --card: #17191a; --line: #2e3133; --ink: #ecebe6; --soft: #a2a5a4; --hot: #f08a3c; --go: #72cc9e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 372px; }
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#view { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; } #view:active { cursor: grabbing; }
+#tags span { position: absolute; left: 0; top: 0; font-size: 12px; color: #dfe2e2; text-shadow: 0 0 4px #000, 0 0 2px #000; pointer-events: none; white-space: nowrap; }
+.over { position: absolute; background: color-mix(in srgb, var(--card) 86%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+#shows { left: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 24px); }
+#legend { left: 12px; bottom: 12px; width: 270px; font-size: 12px; } #legend canvas { width: 100%; height: 10px; border-radius: 3px; display: block; margin: 4px 0 2px; }
+.ends { display: flex; justify-content: space-between; color: var(--soft); font-variant-numeric: tabular-nums; }
+#note { right: 12px; top: 12px; max-width: 320px; } #note:empty { display: none; }
+aside { grid-row: 1 / 3; grid-column: 2; overflow-y: auto; border-left: 1px solid var(--line); background: var(--card); padding: 12px 14px 40px; scrollbar-gutter: stable; }
+h2 { font-size: 15px; margin: 18px 0 6px; } aside h2:first-of-type { margin-top: 4px; }
+#dials { width: 100%; height: 282px; display: block; }
+footer { grid-column: 1; border-top: 1px solid var(--line); background: var(--card); padding: 12px 16px; display: flex; gap: 14px 22px; align-items: center; flex-wrap: wrap; }
+button, select, input[type=number] { font: inherit; color: var(--ink); background: #22262a; border: 1px solid #40464a; border-radius: 6px; padding: 5px 10px; min-height: 32px; }
+button { cursor: pointer; } button:hover { border-color: var(--hot); } button[aria-pressed=true] { background: #4b3320; border-color: var(--hot); }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+#key { width: 84px; height: 84px; border-radius: 50%; font-weight: 600; line-height: 1.15; border: 3px solid #555b5f; background: #26292c; flex: none; }
+#key[aria-pressed=true] { background: #2a4034; border-color: var(--go); } #key.turning { border-color: var(--hot); background: #4b3320; }
+.seg { display: flex; flex-wrap: wrap; } .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin: 0; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button[aria-pressed=true] { position: relative; }
+.f { display: flex; flex-direction: column; gap: 4px; } .f > span, .f > label { color: var(--soft); font-size: 12px; } .f output { color: var(--ink); font-variant-numeric: tabular-nums; }
+input[type=range] { accent-color: var(--hot); } #throttle { width: 100%; height: 30px; } .gas { flex: 1 1 260px; }
+.checks { display: flex; flex-wrap: wrap; gap: 2px 14px; } label.c { display: inline-flex; gap: 5px; align-items: center; min-height: 26px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } td, th { padding: 2px 0; text-align: right; font-weight: 400; } th { color: var(--soft); font-size: 12px; } td:first-child, th:first-child { text-align: left; } tr + tr td { border-top: 1px solid #24282a; }
+#now td:first-child { color: var(--soft); } #cyls td { font-size: 13px; }
+.plot { width: 100%; display: block; }
+.soft { color: var(--soft); font-size: 12px; margin: 4px 0; }
+details { border-top: 1px solid var(--line); } summary { cursor: pointer; padding: 8px 0; } details > div { padding-bottom: 8px; }
+.row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; min-height: 34px; } .row span i { font-style: normal; color: var(--soft); } .row > div { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.row input { width: 78px; padding: 3px 6px; min-height: 28px; text-align: right; } .row input.many { width: 58px; } .row input.changed { border-color: var(--hot); color: #ffc08c; }
+.mix { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 0 10px; min-height: 28px; } .mix input { width: 100%; }
+a { color: #ffb27a; }
+@media (max-width: 900px) { html, body { height: auto; } body { display: block; } #stage { height: 62vh; } aside { border: 0; overflow: visible; } #legend { width: 210px; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" tabindex="0" aria-label="3D view of the running engine; drag to turn, wheel to zoom, right button to move"></canvas>
+  <div id="tags" aria-hidden="true"></div>
+  <div id="shows" class="over">
+    <div class="seg" id="looks" role="group" aria-label="View"><button data-v="engine">Engine</button><button data-v="cylinders">Cylinders</button><button data-v="exhaust">Exhaust</button><button data-v="car">Car</button><button data-v="waves">Sound waves</button></div>
+    <div class="seg" id="kinds" role="group" aria-label="Colour of the gas"><button data-v="0">Pressure</button><button data-v="1">Temperature</button><button data-v="2">Gas speed</button></div>
+    <div class="checks"><label class="c"><input type="checkbox" data-s="ground" checked> waves on the ground</label><label class="c"><input type="checkbox" data-s="upright"> upright slice</label><label class="c"><input type="checkbox" data-s="gas" checked> gas flow</label><label class="c"><input type="checkbox" data-s="car" checked> car</label><label class="c"><input type="checkbox" data-s="labels" checked> names</label></div>
+  </div>
+  <div id="legend" class="over"><div id="l1"></div><canvas id="c1" width="256" height="1"></canvas><div class="ends" id="e1"></div><div id="l2" style="margin-top:6px"></div><canvas id="c2" width="256" height="1"></canvas><div class="ends" id="e2"></div></div>
+  <div id="note" class="over" role="status"></div>
+</div>
+<aside>
+  <canvas id="dials" role="img" aria-label="Engine speed and manifold pressure"></canvas>
+  <table id="now"><tbody></tbody></table>
+  <h2>Cylinders</h2>
+  <table id="cyls"><thead><tr><th>No.</th><th>bar</th><th>°C</th><th>burnt</th><th>valves mm</th><th>missed</th></tr></thead><tbody></tbody></table>
+  <canvas id="pv" class="plot" style="height:120px"></canvas><div class="soft" id="pvtext"></div>
+  <canvas id="wave" class="plot" style="height:70px"></canvas><div class="soft">What you hear, last 40 ms.</div>
+  <h2>Listening</h2>
+  <div class="row"><span>Place</span><div><select id="place"><option value="street">Street, beside the car</option><option value="far">Street, 15 m behind</option><option value="cabin">Driver's seat</option><option value="open">Open ground</option></select></div></div>
+  <label class="mix">Volume<input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
+  <div id="mix"></div>
+  <h2>Engine data</h2>
+  <div class="row"><span>Engine</span><div><select id="engine" style="max-width:230px"></select></div></div>
+  <p class="soft">Every number the simulation uses. A change rebuilds the engine at its present speed (half a second of silence).</p>
+  <div class="row"><span>Calculation <i>Light: a third of the work, less treble</i></span><div><select id="grid"></select></div></div>
+  <div class="row"><button id="reset" disabled>Undo all changes</button><div></div></div>
+  <div id="data"></div>
+  <p class="soft" id="more"><a href="runs">Finished runs, spectrum, single sources</a></p>
+</aside>
+<footer>
+  <button id="key" aria-pressed="false">Start</button>
+  <div class="f gas"><label for="throttle">Throttle <output id="tval">0 %</output> <span>· hold W for full throttle</span></label><input type="range" id="throttle" min="0" max="100" value="0"></div>
+  <div class="f"><span>Gear</span><div class="seg" id="gears" role="group" aria-label="Gear"></div></div>
+  <button id="brake">Brake (S)</button>
+  <div class="f"><label class="c"><input type="checkbox" id="hold"> Hold speed <output id="hval">3000 rpm</output></label><input type="range" id="dyno" min="600" max="6800" step="50" value="3000" aria-label="Engine speed to hold"></div>
+  <div class="f"><span>Time</span><div class="seg" id="speeds" role="group" aria-label="Speed of time"></div></div>
+</footer>
+<script type="module" src="web/live.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+[package]
+name = "engine_sim"
+version = "0.1.0"
+edition = "2021"
+description = "Calculates the sound of a piston engine from its physics: cylinders, 1D gas dynamics, metal parts, rooms"
+license = "MIT"
+publish = false
+
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+lto = true
+# panics are caught by the page server and reported
+
+[profile.test]
+opt-level = 3

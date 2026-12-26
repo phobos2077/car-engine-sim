@@ -1,0 +1,10 @@
+{
+  "order": 5,
+  "title": "Cruising in top gear, 2300 rpm, light load",
+  "duration": 8,
+  "start": {"rpm": 2300, "warm": 2},
+  "tracks": {
+    "rpm": [[0, 2300], [2, 2340], [4, 2280], [8, 2330]],
+    "throttle": [[0, 0.16], [2, 0.19], [4, 0.15], [6, 0.18], [8, 0.17]]
+  }
+}

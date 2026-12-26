@@ -1,0 +1,54 @@
+{
+  "title": "Rusty fastback: 6.5 l cross-plane V8, roots blower, short headers, one tall side stack",
+  "cylinders": 8, "firing_order": [1, 8, 4, 3, 6, 5, 7, 2],
+  "bore": 0.104, "stroke": 0.0955, "rod": 0.156, "compression": 8.3, "piston_mass": 1.05,
+  "inertia": 0.42, "fmep": [0.95, 0.12, 0.04], "idle_rpm": 850, "idle_trim": 0.76, "limiter_rpm": 6600, "afr": 12.8, "tolerance": 0.05,
+  "cam": {"in_open": 336, "in_close": 612, "in_lift": 0.0128, "ex_open": 106, "ex_close": 389, "ex_lift": 0.0128, "lash": 0.0004, "shape": 2.4},
+  "valve": {"in_d": 0.0525, "in_port": 0.045, "ex_d": 0.0437, "ex_port": 0.0400, "cd": 0.7},
+  "spark": {"advance": [20, 34, 3000, 8], "burn_deg": 64, "variation": 1.0, "thin_misfire": 0.4},
+  "intake": {
+    "mouth_len": 0.28, "mouth_d": 0.165, "throat_d": 0.121, "throttle_cd": 0.8, "idle_area": 5.5e-5,
+    "upper_volume": 0.0015, "plenum_volume": 0.003, "runner_len": [0.17, 0.17, 0.20, 0.20, 0.20, 0.20, 0.17, 0.17], "runner_d": 0.052,
+    "blower": {"ratio": 0.72, "pockets": 6, "litres_per_rev": 6.7, "port_area": 0.006, "leak_area": 2.5e-5, "gear_teeth": 44, "belt_teeth": 56}
+  },
+  "exhaust": {
+    "friction": 0.009, "wall_loss": 1.5, "flame_speed": 200, "mix_time": 6e-4, "hot_spots": 6, "self_ignition": 0.02, "afterfire": 1,
+    "nodes": {"left": 1.0e-4, "right": 1.0e-4, "merge": 1.5e-4},
+    "pipes": [
+      {"from": "cyl:1", "to": "left", "len": 0.55, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:3", "to": "left", "len": 0.46, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:5", "to": "left", "len": 0.38, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:7", "to": "left", "len": 0.42, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:2", "to": "right", "len": 0.52, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:4", "to": "right", "len": 0.47, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:6", "to": "right", "len": 0.37, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "cyl:8", "to": "right", "len": 0.41, "d": [0.040, 0.0445, 0.0445, 0.0445], "wall": 850},
+      {"from": "left", "to": "merge", "len": 2.20, "d": 0.073, "wall": 750},
+      {"from": "right", "to": "merge", "len": 3.00, "d": 0.073, "wall": 700},
+      {"from": "merge", "to": "open:stack", "len": 2.35, "d": 0.085, "wall": 600, "liner": [0.08, 0.26, 0.135, 8]}
+    ]
+  },
+  "starter": {"torque": 420, "free_rpm": 330},
+  "mech": {"seed": 5, "piston_clearance": 9e-5},
+  "body": {"on": 1, "engine_mass": 300, "engine_roll_inertia": 20, "mount_stiffness": 350000, "panel_share": 0.15, "pipe_mass": 9, "pipe_hz": 55, "loose_preload": 3, "hood_gap": 0.05},
+  "cabin": {"window_area": 0.26},
+  "noise": {"throttle": 0.025, "valve_jet": 0.10, "pipe": 0.035, "exit_jet": 1.5e-4},
+  "car": {"mass": 1650, "wheel_radius": 0.36, "drag": 0.55, "roll": 0.02, "clutch": 900},
+  "place": {
+    "stack": {"pos": [-0.95, 1.86, 0.95], "axis": [0, 0.95, 0.30], "radius": 0.0425},
+    "intake": {"pos": [0, 1.20, -1.25], "axis": [0, 0, -1], "radius": 0.08},
+    "blower": {"pos": [0, 1.02, -1.30], "gain": 0.8},
+    "block": {"pos": [0, 0.65, -1.30]}
+  },
+  "view": {
+    "note": "only for the 3D page: where things are drawn; lengths and widths that sound are those above",
+    "crank": [0, 0.50, -1.30], "throttle": [0, 1.17, -0.98], "plenum": [0, 0.87, -1.30],
+    "nodes": {"left": [-0.42, 0.42, -1.0], "right": [0.42, 0.42, -1.0], "merge": [-0.28, 0.28, 0.70]},
+    "routes": {
+      "left": [[-0.43, 0.28, -0.72], [-0.50, 0.26, -0.10], [-0.14, 0.26, 0.25]],
+      "right": [[0.43, 0.28, -0.72], [0.44, 0.26, 0.55], [0.28, 0.26, 1.02], [-0.05, 0.27, 1.0]],
+      "merge": [[-0.60, 0.29, 0.80], [-0.92, 0.33, 0.93], [-0.95, 0.60, 0.95], [-0.95, 1.50, 0.95]]
+    }
+  },
+  "listener": {"pos": [-3.6, 1.6, 2.6], "ground": 0.85}
+}

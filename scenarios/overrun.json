@@ -1,0 +1,10 @@
+{
+  "order": 6,
+  "title": "Lift off at 5500 rpm and coast down in gear",
+  "duration": 9,
+  "start": {"rpm": 5200, "warm": 1.6},
+  "tracks": {
+    "rpm": [[0, 5200], [0.8, 5500], [8, 1500], [9, 1400]],
+    "throttle": [[0, 1], [0.8, 1], [0.88, 0], [9, 0]]
+  }
+}

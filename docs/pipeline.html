@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine sound pipeline at a glance</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f4f0, #191816); --card: light-dark(#ffffff, #242220); --ink: light-dark(#23201c, #ece7df); --soft: light-dark(#655e54, #aaa296); --line: light-dark(#d5cdc0, #44403b); --hot: light-dark(#b4451a, #ef8354); }
+body { margin: 0; min-height: 100vh; display: grid; align-items: center; background: var(--bg); color: var(--ink); overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 1100px; max-height: 100vh; }
+text { fill: var(--ink); font: 17px "Segoe UI", system-ui, sans-serif; }
+.title { font-size: 42px; font-weight: 650; letter-spacing: -.02em; } .sub { font-size: 21px; fill: var(--soft); }
+.stage { font-size: 23px; font-weight: 620; } .b { font-size: 19px; font-weight: 620; } .t { fill: var(--soft); } .m { text-anchor: middle; }
+.rule { stroke: var(--ink); stroke-width: 2; } .thin { stroke: var(--line); stroke-width: 1; }
+.box { fill: var(--card); stroke: var(--ink); stroke-width: 1.5; } .src { stroke: var(--hot); stroke-width: 2.5; } .frame { fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 6; }
+.a { fill: none; stroke: var(--ink); stroke-width: 2; marker-end: url(#k); } .both { marker-start: url(#k); } .s { fill: none; stroke: var(--hot); stroke-width: 3; marker-end: url(#h); }
+.ki { fill: var(--ink); } .hi { fill: var(--hot); }
+@page { size: 297mm 167mm; margin: 0; }
+</style>
+</head>
+<body>
+<svg viewBox="0 0 1600 900" role="img" aria-labelledby="ti de">
+<title id="ti">Engine sound pipeline at a glance</title>
+<desc id="de">Engine and drive descriptions feed a loop of intake, cylinders, crank and exhaust. It drives four sound sources: intake, engine block, bodywork and exhaust. Block noise passes the engine bay. All of it then travels through the street or into the cabin to two ears and is written as a stereo WAV file.</desc>
+<defs>
+<marker id="k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path class="ki" d="M0 0L10 5L0 10z"/></marker>
+<marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="15" markerHeight="15" markerUnits="userSpaceOnUse" orient="auto"><path class="hi" d="M0 0L10 5L0 10z"/></marker>
+</defs>
+
+<text class="title" x="40" y="66">From a spark to your ears</text>
+<text class="sub" x="40" y="102">The engine sound is calculated from gas, metal and motion. It contains no recordings.</text>
+
+<g class="stage"><text class="stage" x="40" y="163">1 Describe</text><text class="stage" x="260" y="163">2 Run the engine</text><text class="stage" x="735" y="163">3 Make sound</text><text class="stage" x="1025" y="163">4 Pass through the car and street</text><text class="stage" x="1445" y="163">5 Hear</text></g>
+<path class="rule" d="M40 178H220M260 178H680M735 178H985M1025 178H1405M1445 178H1565"/>
+
+<!-- 1 -->
+<rect class="box" x="40" y="230" width="180" height="190" rx="8"/>
+<text class="b" x="56" y="262">Engine</text><text class="t" x="56" y="292">bore and stroke</text><text class="t" x="56" y="317">firing order</text><text class="t" x="56" y="342">cam and valves</text><text class="t" x="56" y="367">blower</text><text class="t" x="56" y="392">every pipe</text>
+<rect class="box" x="40" y="545" width="180" height="190" rx="8"/>
+<text class="b" x="56" y="577">Drive</text><text class="t" x="56" y="607">throttle over time</text><text class="t" x="56" y="632">gears and brake</text><text class="t" x="56" y="657">starter</text><text class="t" x="56" y="682">weight of the car</text>
+<path class="a" d="M220 325H258"/><path class="a" d="M220 640H258"/>
+
+<!-- 2 -->
+<rect class="frame" x="260" y="205" width="420" height="555" rx="12"/>
+<text class="b" x="282" y="245">Everything acts</text><text class="b" x="282" y="270">on everything</text><text class="t" x="282" y="298">192,000 times</text><text class="t" x="282" y="322">a second</text>
+<rect class="box" x="440" y="230" width="220" height="100" rx="8"/><text class="b" x="456" y="262">Intake and blower</text><text class="t" x="456" y="289">air and fuel flow in,</text><text class="t" x="456" y="313">pressure waves run back</text>
+<rect class="box" x="440" y="395" width="220" height="175" rx="8"/><text class="b" x="456" y="427">8 cylinders</text><text class="t" x="456" y="457">spark, burning, pressure</text><text class="t" x="456" y="482">pistons and valves</text><text class="t" x="456" y="507">no two firings alike</text><text class="t" x="456" y="532">misfires possible</text>
+<rect class="box" x="280" y="425" width="115" height="122" rx="8"/><text class="b" x="294" y="457">Crank</text><text class="t" x="294" y="485">turns gas</text><text class="t" x="294" y="509">push into</text><text class="t" x="294" y="533">speed</text>
+<rect class="box" x="440" y="635" width="220" height="100" rx="8"/><text class="b" x="456" y="667">Exhaust pipes</text><text class="t" x="456" y="694">pulses steepen, reflect,</text><text class="t" x="456" y="718">unburnt fuel cracks</text>
+<path class="a both" d="M550 332V393"/><path class="a both" d="M550 572V633"/><path class="a both" d="M397 482H438"/>
+
+<!-- 3 -->
+<path class="s" d="M660 280H733"/><path class="s" d="M660 430H733"/><path class="s" d="M660 685H733"/>
+<path class="s" d="M660 655H705V575H733"/><path class="s" d="M860 480V513"/>
+<rect class="box src" x="735" y="230" width="250" height="100" rx="8"/><text class="b" x="751" y="262">Intake mouth</text><text class="t" x="751" y="289">suction pulses, hiss,</text><text class="t" x="751" y="313">blower whine</text>
+<rect class="box src" x="735" y="380" width="250" height="100" rx="8"/><text class="b" x="751" y="412">Engine block</text><text class="t" x="751" y="439">rings from burning, pistons,</text><text class="t" x="751" y="463">valves, chain</text>
+<rect class="box src" x="735" y="515" width="250" height="100" rx="8"/><text class="b" x="751" y="547">Bodywork</text><text class="t" x="751" y="574">shaken by rubber mounts</text><text class="t" x="751" y="598">and exhaust brackets; rattle</text>
+<rect class="box src" x="735" y="650" width="250" height="85" rx="8"/><text class="b" x="751" y="682">Exhaust mouths</text><text class="t" x="751" y="709">pulses, jet noise, cracks</text>
+
+<!-- 4 -->
+<path class="s" d="M985 280H1193"/><path class="s" d="M985 430H1023"/><path class="s" d="M1155 430H1193"/><path class="s" d="M985 565H1193"/><path class="s" d="M985 692H1193"/>
+<rect class="box" x="1025" y="380" width="130" height="100" rx="8"/><text class="b" x="1039" y="412">Engine bay</text><text class="t" x="1039" y="439">shields and</text><text class="t" x="1039" y="463">colours it</text>
+<rect class="box" x="1195" y="230" width="210" height="505" rx="8"/>
+<text class="b" x="1211" y="262">On the street</text><text class="t" x="1211" y="292">bounces off the</text><text class="t" x="1211" y="317">ground and two</text><text class="t" x="1211" y="342">rows of houses</text>
+<path class="thin" d="M1211 482H1389"/><text class="t" x="1211" y="462">or</text>
+<text class="b" x="1211" y="520">In the driver’s seat</text><text class="t" x="1211" y="550">enters by windows,</text><text class="t" x="1211" y="575">roof, floor, firewall;</text><text class="t" x="1211" y="600">the cabin booms,</text><text class="t" x="1211" y="625">seats soak up treble</text>
+
+<!-- 5 -->
+<path class="s" d="M1405 285H1443"/>
+<circle class="box" cx="1505" cy="285" r="34"/><circle class="hi" cx="1469" cy="285" r="8"/><circle class="hi" cx="1541" cy="285" r="8"/>
+<text class="b m" x="1505" y="350">Two ears</text><text class="t m" x="1505" y="377">each with its</text><text class="t m" x="1505" y="401">own delay</text>
+<path class="s" d="M1505 420V475"/>
+<rect class="box" x="1445" y="478" width="120" height="82" rx="8"/><text class="b m" x="1505" y="512">WAV file</text><text class="t m" x="1505" y="540">stereo</text>
+<path class="a" d="M1505 560V612"/>
+<text class="b m" x="1505" y="640">You judge</text><text class="t m" x="1505" y="667">app with sliders,</text><text class="t m" x="1505" y="691">listening page</text>
+
+<!-- facts -->
+<path class="thin" d="M40 795H1565"/>
+<g><text class="b" x="40" y="828">2 text files</text><text class="t" x="40" y="854">real units</text>
+<text class="b" x="260" y="828">Pipes cut into 11 mm slices of air</text><text class="t" x="260" y="854">gas dynamics solved in each slice</text>
+<text class="b" x="735" y="828">4 separate groups</text><text class="t" x="735" y="854">each can be heard alone</text>
+<text class="b" x="1025" y="828">Echoes from mirror images</text><text class="t" x="1025" y="854">of each source behind each wall</text>
+<text class="b" x="1445" y="828">48 kHz</text><text class="t" x="1445" y="854">at each ear</text></g>
+<text class="t" x="40" y="887">Written in Rust without libraries. About 2.6 s of computing per second of sound on one core. Loops for games: driver’s seat, near and far.</text>
+</svg>
+</body>
+</html>

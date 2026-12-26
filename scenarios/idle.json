@@ -1,0 +1,9 @@
+{
+  "order": 2,
+  "title": "Idle",
+  "duration": 9,
+  "start": {"warm": 2.5},
+  "tracks": {
+    "throttle": [[0, 0]]
+  }
+}

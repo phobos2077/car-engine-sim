@@ -1,0 +1,10 @@
+{
+  "order": 10,
+  "title": "Idle, then ignition off",
+  "duration": 4,
+  "start": {"warm": 2.5},
+  "tracks": {
+    "throttle": [[0, 0]],
+    "spark": [[0, 1], [1.2, 0]]
+  }
+}

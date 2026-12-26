@@ -1,0 +1,100 @@
+# The model
+
+No waveform is drawn and no sample is used: sound is what leaves the simulated pipes and surfaces. The whole chain on one page: [pipeline.html](pipeline.html). Commands: [README](../README.md).
+
+Speed: 2.2 to 3 s of computing per second of sound for a finished run on one core (Ryzen 9800X3D). The running engine uses a coarser grid, see below.
+
+## Data
+
+- `engines/*.json`: bore, stroke, rod, firing order, cam, valves, spark, intake, optional blower, exhaust as a free graph of pipes and nodes (`from` / `to`: `cyl:n`, a node name, `open:name`), positions of the sources. SI units; crank angles in degrees with 0 = firing top dead centre of the cylinder. `fastback` = blown V8 with one side stack; `bigblock_mufflers` = check engine with the data of a stock 7 l V8.
+- `scenarios/*.json`: duration, start speed, tracks over time: `throttle`, `rpm` (= held by a dynamometer), `gear` with `gears` (car on its wheels), `starter`, `spark`, `fuel`, `brake`. Without `rpm` the engine speed is a result.
+
+## Model
+
+Time step 1/192000 s (halved when the Courant number passes 0.85), cells of 11 mm.
+
+| Part | Equations | File |
+|---|---|---|
+| Pipes | 1D Euler equations with variable area; finite volumes, MUSCL-Hancock, van Leer limiter, HLLC. Pressure waves steepen and reflect by themselves | `gas.rs` |
+| Pipe losses | wall friction, wall heat by the Reynolds analogy, wall temperature from the heat balance; oscillating boundary layer (Kirchhoff, grows with the root of the frequency) from four relaxations | `gas.rs` |
+| Pipe ends | valve, throttle: isentropic nozzle with choking, matched to the outgoing wave. Joints: small volumes. Open end: resistance and inertance in parallel (Levine-Schwinger at low frequency) | `gas.rs` |
+| Silencer | perforated tube: each cell breathes through a flow resistance into packing | `gas.rs` |
+| Cylinder | mass, energy, air, fuel; heat capacity rising with temperature; Wiebe burning; Woschni wall heat; blow-by | `engine.rs` |
+| Irregularity | burn time and amount vary per cycle, more with much residual gas; misfire above a residual limit that falls with manifold pressure; fixed differences between cylinders | `engine.rs` |
+| After-fire | unburnt mixture in the exhaust ignites by itself (Arrhenius), from a glowing spot or from a flame that travels | `gas.rs` |
+| Roots blower | six pockets with volume, inlet and outlet ports and leakage; the whine at the intake is their back-flow | `engine.rs` |
+| Crank | gas torque, friction (rising with speed), blower torque, flywheel; starter motor; car mass, gears and clutch; idle air trim | `engine.rs` |
+| Turbulence | random forces on the gas at valves, throttle and bends, scaled with the dynamic pressure, bandwidth by Strouhal number; jet noise at the mouth, power as U^3 M^3 | `engine.rs`, `noise.rs` |
+| Engine on its mounts | roll and heave of a 300 kg block, reaction of gas and piston inertia; rubber that stiffens with frequency; force into the frame | `body.rs` |
+| Exhaust pipe | gas force on the bend, pipe on sprung brackets, bracket force into the body; a loose shield that lifts off and knocks | `body.rs` |
+| Sheet metal | 26 modes each for floor with firewall (34-700 Hz) and hood, doors, roof (42-900 Hz) | `body.rs` |
+| Block | 44 modes, driven by gas force, piston slap (piston moves in its clearance), valve seating with the cam's closing speed, chain, blower gears, starter teeth | `mech.rs` |
+| Rooms | mirror images in two frequency bands: engine bay (open below, gaps in the hood, firewall), cabin (side windows down, resonance of the windows, seats swallow treble), street (two rough house fronts, 8 and 10 m from the car's middle) | `listen.rs` |
+| Listener | two ears 18 cm apart; monopole from the change of volume flow, distance, delay, low pass of an opening seen from the side, ground reflection, air absorption | `listen.rs` |
+
+Outputs: every source on its own channel (`render --channels`), grouped into the stems exhaust, intake (with blower and belt), engine block (`mech`) and bodywork (`body`).
+
+## Running engine
+
+`src/live.rs` holds two parts that need nothing from each other while they run: `Motor` (gas, cylinders, crank) and `Metal` (metal parts, output filter, packing). The metal parts do not act back on the engine.
+
+| | Grid | Work | Against a finished run |
+|---|---|---|---|
+| Fine (program) | 22 mm, 96 kHz | about 0.7 s per second, two threads | torque and speeds within 1 %; octave around 4 kHz 3 to 7 dB low at idle and mid speed, 1 dB at high speed |
+| Light (browser) | 35 mm, 48 kHz | about 0.6 s per second, one thread | 1.5 to 5 dB less from 1.5 to 6 kHz, below that within 1 dB |
+
+- Program: `src/stream.rs`, `src/server.rs`. One endless binary answer (engine data, 60 states per second of watching, 48 kHz per source). The page reports what it has played, the simulator stays about 0.15 s ahead. One running engine at a time.
+- Browser: `src/wasm.rs` with `web/engine-worker.js`, the same messages from a background thread. No glue library.
+- `web/`: `link.js` (program or worker), `live.js` (messages, controls), `scene.js` (WebGL 2), `sound.js` (its playing position is the clock of the picture), `panel.js` (dials, data).
+- Exhaust walls warm up 8 times as fast as in life.
+- Drawn, not calculated: the ways of the pipes (`view` in `engines/*.json`; their true lengths are in the data) and the outline of the car. Exaggerated: rocking of the engine 8 x, gap of the shield 40 x, swelling of the pipes. The waves leave each source evenly to all sides, with the ground's reflection, without the car's body or houses in the way; what you hear has them.
+
+## Checks (`tests/physics.rs`)
+
+| Check | Result |
+|---|---|
+| Closed-open pipe, first three modes | within 0.1 % of theory with end correction |
+| Reflection at the open end, 500 / 1000 Hz | 0.94 / 0.79 (theory 0.94 / 0.77) |
+| Shock tube (Sod) | plateaus within 1-2 %, error falls with the grid |
+| Damping by the boundary layer, 204 / 1018 Hz | -10 % / +17 % against Kirchhoff |
+| Compression without valves | 19.351 (theory 19.351) |
+| Balance of the whole engine over 0.5 s | mass 6e-8, energy 1e-8 of the turnover |
+| One bank firing evenly / cross-plane | half orders 33 dB below / 4 dB above the firing orders |
+| Grid 11 mm against 5.5 mm and half the time step | 0.2 dB in the third octaves that carry the sound (up to 2 kHz) |
+
+| Engine rolling on its mounts | 7.57 Hz (springs alone 8.04); at 60 Hz 2 % of the torque passes through the springs |
+| Box room, sides 2 and 1.1 m | 86.6 / 157.4 Hz (theory 86.5 / 157.3) |
+
+## Comparison with recordings
+
+Third-octave levels after removing the difference in loudness; other car, microphone and place each time, so this shows the kind of sound, not a match. The free constants were set while looking at such spectra.
+
+"First" = the first version: block and pipes in open air, ground only.
+
+| Simulation | Recording | Mean difference (largest), now | First |
+|---|---|---|---|
+| check engine at idle, 0.06-5 kHz | 1967 big-block | 4.6 (11) dB | 9.0 (18) dB |
+| check engine held at 1750 rpm, 0.06-5 kHz | 1967 big-block | 2.8 (13) dB | 8.1 (19) dB |
+| fastback at idle in the street, 0.06-5 kHz | 1967 big-block | 5.7 (13) dB | 7.1 (21) dB |
+| fastback, full throttle in the street, 0.06-5 kHz | 4.7 l V8 with sports silencer | 2.5 (9) dB | 2.5 (7) dB |
+| the same, 0.2-5 kHz | the same | 2.2 (9) dB | 1.5 (4) dB |
+
+The first version sounded too high-pitched and dry. Causes: block noise reached the listener without an engine bay (idle 1-5 kHz 12 dB too strong), ground echo cancelling around 110 Hz at the listening place, nothing that shakes at low frequency, equal front pipes. Share below 150 Hz of the full-throttle run: first -14.1 dB, street -11.6, driver's seat -3.1, recording -12.4.
+
+## Limits
+
+- Not derived but chosen: strength of the turbulence and jet noise, modes and radiating areas of the block, forces of chain, gears and belt, scatter between cycles. They have plausible sizes and were set by comparing spectra; the levels of the block are the least certain part.
+- One dimension: no bends, no cross modes (above about 4 kHz in the stack), no vibrating pipe walls, no turbocharger. Species mix only along the pipe.
+- After-fire: self-ignition slowed to 2 % of the rate for undiluted mixture, otherwise everything burns at the valve and nothing cracks.
+- Rooms are boxes and flat fronts; modes and radiating areas of the sheet metal, the share of force that reaches it (15 %) and the looseness of the shield are chosen. Air cleaner of the check engine missing.
+- The same cabin and engine bay (the fastback's) are used for every engine.
+
+## Loops for games
+
+`engine_sim loops` writes three sets: `inside` (driver's seat, two ears), `near` (3.3 m beside the car in the street), `far` (15 m behind it), one ear each. Each set: 12 speeds (850-6800 rpm), off and on the throttle, start-up, stop; 48 kHz. `engine_loops.gd` holds the real level at the listening place and the level of the file, per loop.
+
+Every loop has 3072 samples per engine cycle whatever its speed, so one playback rate (`rpm / 120 x 3072 / 48000`) turns all of them together with the crank. Each is turned to the crank angle that fits its neighbours best, otherwise they partly cancel while blended (up to 7 dB; now 2). Pipes are at normal driving temperature: after a long run at full throttle they are hotter and sound up to 10 dB brighter.
+
+## Sources
+
+Toro, Riemann Solvers and Numerical Methods for Fluid Dynamics (HLLC, MUSCL-Hancock, Sod test); Heywood, Internal Combustion Engine Fundamentals (Wiebe, Woschni, valve flow, friction); Levine and Schwinger 1948 (open pipe); Munjal, Acoustics of Ducts and Mufflers (perforated liners, wall losses); Lighthill (jet noise); engine data: usual values of 1960s American V8s, no brand's drawing.

@@ -1,0 +1,47 @@
+{
+  "title": "Check engine: late-1960s 7.0 l big-block V8, four-barrel carburettor, cast manifolds, dual exhaust with mufflers",
+  "cylinders": 8, "firing_order": [1, 8, 4, 3, 6, 5, 7, 2],
+  "bore": 0.108, "stroke": 0.0955, "rod": 0.156, "compression": 10.0, "piston_mass": 1.1,
+  "inertia": 0.32, "fmep": [0.9, 0.11, 0.04], "idle_rpm": 764, "idle_trim": 0.70, "limiter_rpm": 6500, "afr": 13.2, "tolerance": 0.03,
+  "cam": {"in_open": 332, "in_close": 604, "in_lift": 0.0127, "ex_open": 110, "ex_close": 388, "ex_lift": 0.0127, "lash": 0.0004, "shape": 2.4},
+  "valve": {"in_d": 0.0525, "in_port": 0.045, "ex_d": 0.0437, "ex_port": 0.0380, "cd": 0.7},
+  "spark": {"advance": [16, 36, 3000, 10], "burn_deg": 60, "variation": 1.0, "thin_misfire": 0.4},
+  "intake": {
+    "mouth_len": 0.20, "mouth_d": 0.12, "throat_d": 0.080, "throttle_cd": 0.8, "idle_area": 5.5e-5,
+    "upper_volume": 0.0008, "plenum_volume": 0.0035, "runner_len": [0.24, 0.24, 0.19, 0.19, 0.19, 0.19, 0.24, 0.24], "runner_d": 0.050
+  },
+  "exhaust": {
+    "friction": 0.009, "wall_loss": 1.5, "flame_speed": 200, "mix_time": 6e-4, "hot_spots": 6, "self_ignition": 0.02, "afterfire": 1,
+    "nodes": {"left": 7.0e-4, "right": 7.0e-4},
+    "pipes": [
+      {"from": "cyl:1", "to": "left", "len": 0.52, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:3", "to": "left", "len": 0.40, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:5", "to": "left", "len": 0.28, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:7", "to": "left", "len": 0.20, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:2", "to": "right", "len": 0.50, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:4", "to": "right", "len": 0.38, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:6", "to": "right", "len": 0.27, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "cyl:8", "to": "right", "len": 0.21, "d": [0.038, 0.044, 0.046], "wall": 800},
+      {"from": "left", "to": "open:tail_left", "len": 3.20, "d": [[0, 0.057], [0.719, 0.057], [0.72, 0.15], [0.88, 0.15], [0.881, 0.052], [1, 0.052]], "wall": 480, "liner": [0.72, 0.88, 0.19, 2.0]},
+      {"from": "right", "to": "open:tail_right", "len": 3.25, "d": [[0, 0.057], [0.719, 0.057], [0.72, 0.15], [0.88, 0.15], [0.881, 0.052], [1, 0.052]], "wall": 480, "liner": [0.72, 0.88, 0.19, 2.0]}
+    ]
+  },
+  "starter": {"torque": 420, "free_rpm": 330},
+  "mech": {"seed": 5, "piston_clearance": 7e-5},
+  "body": {"loose_preload": 60},
+  "noise": {"throttle": 0.025, "valve_jet": 0.10, "pipe": 0.035, "exit_jet": 1.5e-4},
+  "place": {
+    "tail_left": {"pos": [-0.55, 0.30, 2.1], "axis": [0, 0, 1], "radius": 0.025},
+    "tail_right": {"pos": [0.55, 0.30, 2.1], "axis": [0, 0, 1], "radius": 0.025},
+    "intake": {"pos": [0, 0.9, -1.0], "axis": [0, 1, 0], "radius": 0.06, "bay": 1},
+    "blower": {"pos": [0, 0.9, -1.0], "gain": 0.3, "bay": 1},
+    "block": {"pos": [0, 0.6, -1.0]}
+  },
+  "view": {
+    "note": "only for the 3D page: where things are drawn; lengths and widths that sound are those above",
+    "crank": [0, 0.42, -1.0], "throttle": [0, 0.77, -1.0], "plenum": [0, 0.70, -1.0],
+    "nodes": {"left": [-0.36, 0.38, -0.72], "right": [0.36, 0.38, -0.72]},
+    "routes": {"left": [[-0.38, 0.25, -0.45], [-0.42, 0.23, 0.6], [-0.50, 0.26, 1.7]], "right": [[0.38, 0.25, -0.45], [0.42, 0.23, 0.6], [0.50, 0.26, 1.7]]}
+  },
+  "listener": {"pos": [0, 1.8, 4.0], "ground": 0.85}
+}

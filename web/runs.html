@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine simulator</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f4f0, #191816); --card: light-dark(#fff, #242220); --ink: light-dark(#23201c, #ece7df); --soft: light-dark(#6d665c, #a59d91); --line: light-dark(#ddd6ca, #3a3733); --hot: light-dark(#b4451a, #ef8354); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 60px; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+h1 { font-size: 22px; margin: 0; grid-column: 1 / -1; }
+h2 { font-size: 16px; margin: 0 0 8px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; margin-bottom: 16px; }
+.soft { color: var(--soft); font-size: 13px; }
+.p { display: grid; grid-template-columns: 1fr 64px; gap: 0 10px; margin: 8px 0; align-items: center; }
+.p span:first-child { grid-column: 1; } .p output { text-align: right; font-variant-numeric: tabular-nums; }
+.p input { grid-column: 1 / -1; width: 100%; accent-color: var(--hot); }
+.p.changed output { color: var(--hot); font-weight: 600; }
+select, button, input[type=number], input[type=text] { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+select { width: 100%; }
+button { cursor: pointer; } button:hover { border-color: var(--hot); }
+button.main { background: var(--hot); border-color: var(--hot); color: light-dark(#fff, #1c1108); font-weight: 600; width: 100%; padding: 9px; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+canvas { width: 100%; display: block; border-radius: 4px; }
+#spec { height: 260px; background: #000; } #curve { height: 90px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.run { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.run:first-child { border: 0; } .run > div { flex: 1; min-width: 0; } .run.on b { color: var(--hot); }
+progress { width: 100%; accent-color: var(--hot); }
+#err { color: var(--hot); }
+</style>
+</head>
+<body>
+<main>
+<h1>Engine simulator</h1>
+<p style="grid-column:1/-1;margin:-8px 0 0"><a href="/" style="color:var(--hot)">Running engine in 3D</a>: start it, step on the throttle, watch pressure and sound waves.</p>
+<div>
+<section>
+<label>Engine <select id="engine"></select></label>
+<label>Scenario <select id="scenario"></select></label>
+<div id="steady" hidden>
+<div class="p"><span>Engine speed</span><output></output><input type="range" id="s_rpm" min="700" max="6800" step="50" value="3000"></div>
+<div class="p"><span>Throttle</span><output></output><input type="range" id="s_thr" min="0" max="1" step="0.01" value="1"></div>
+<div class="p"><span>Seconds</span><output></output><input type="range" id="s_dur" min="1" max="10" step="0.5" value="3"></div>
+</div>
+<div class="row"><button class="main" id="go">Simulate</button></div>
+<progress id="prog" max="1" value="0" hidden></progress>
+<div id="err" role="alert"></div>
+</section>
+<section><h2>Engine data</h2><div id="params"></div><div class="row"><button id="reset">Back to the file</button><button id="copy">Copy changes as command line</button></div></section>
+</div>
+<div>
+<section>
+<h2 id="title">Nothing simulated yet</h2>
+<canvas id="curve"></canvas>
+<canvas id="spec"></canvas>
+<div class="soft">Top: engine speed, throttle shaded. Below: spectrum over time, 30 Hz to 16 kHz.</div>
+<div class="row"><button id="play" disabled>Play</button><label><input type="checkbox" id="loop"> repeat</label><label>Volume <input type="range" id="vol" min="0" max="1" step="0.01" value="0.6"></label></div>
+</section>
+<section><h2>Balance (dB)</h2>
+<div class="p"><span>Exhaust</span><output></output><input type="range" class="st" min="-40" max="12" step="1" value="0"></div>
+<div class="p"><span>Intake and blower</span><output></output><input type="range" class="st" min="-40" max="12" step="1" value="0"></div>
+<div class="p"><span>Engine block</span><output></output><input type="range" class="st" min="-40" max="12" step="1" value="0"></div>
+<div class="p"><span>Bodywork</span><output></output><input type="range" class="st" min="-40" max="12" step="1" value="0"></div>
+</section>
+<section><h2>Listener</h2>
+<label>Place <select id="place"><option value="street">In the street</option><option value="cabin">Driver's seat (position below unused)</option><option value="open">Open ground, no echoes</option></select></label>
+<div class="soft">Metres from the middle of the car: right, up, back. A new place needs no new simulation.</div>
+<div class="row"><input type="number" step="0.5" id="lx" style="width:80px" aria-label="right"><input type="number" step="0.5" id="ly" style="width:80px" aria-label="up"><input type="number" step="0.5" id="lz" style="width:80px" aria-label="back"><label><input type="checkbox" id="ground" checked> ground reflection</label><button id="move" disabled>Listen from here</button></div>
+</section>
+<section><h2>Results</h2><div id="runs" class="soft">They stay here to compare, the last twelve.</div></section>
+</div>
+</main>
+<script>
+// path, label, min, max, step, scale to display, unit
+const P = [
+ ['intake.blower.ratio','Blower speed ratio',.4,1.2,.02,1,''], ['compression','Compression',6.5,12,.1,1,''], ['cam.overlap','Valve overlap',10,90,2,1,'°'],
+ ['spark.burn_deg','Burn duration',40,90,1,1,'°'], ['spark.variation','Cycle variation',0,3,.1,1,'x'], ['tolerance','Differences between cylinders',0,.15,.005,100,'%'],
+ ['primary','Header pipes, length',.5,2.5,.05,1,'x'], ['front','Front pipes, length',.3,2,.05,1,'x'], ['tail.len','Stack pipe, length',.5,5,.05,1,'m'], ['tail.d','Stack pipe, width',.05,.13,.005,1000,'mm'],
+ ['exhaust.nodes.merge','Volume where the pipes meet',.00015,.008,.00005,1000,'l'], ['liner','Silencer: length share',0,.6,.02,100,'%'],
+ ['exhaust.hot_spots','After-fire',0,40,1,1,''], ['noise.pipe','Turbulence in the pipes',0,.15,.005,100,'%'], ['noise.exit_jet','Jet noise at the stack',0,.001,.00001,1e5,''], ['noise.throttle','Throttle hiss',0,.2,.01,100,'%'],
+ ['mech.piston_clearance','Piston clearance',2e-5,3e-4,1e-5,1e6,'µm'], ['cam.lash','Valve clearance',1e-4,1e-3,5e-5,1000,'mm'], ['inertia','Flywheel',.1,1,.02,1,'kg m²'], ['body.mount_stiffness','Engine mounts, stiffness',5e4,2e6,5e4,.001,'kN/m'], ['body.panel_share','Force that reaches the sheet metal',0,.6,.01,100,'%'], ['body.loose_preload','Spring holding the loose shield',.5,40,.5,1,'m/s²'], ['body.hood_gap','Gap around the hood',0,.3,.01,1,'m²'], ['cabin.window_area','Open window, each side',0,.35,.01,1,'m²'],
+ ['idle_rpm','Idle speed',500,1400,10,1,'rpm'], ['limiter_rpm','Rev limiter',4000,8000,100,1,'rpm'],
+];
+const $ = id => document.getElementById(id), clone = o => JSON.parse(JSON.stringify(o));
+const get = (o, p) => p.split('.').reduce((v, k) => v?.[k], o);
+const put = (o, p, v) => { const k = p.split('.'), l = k.pop(); k.reduce((x, y) => x[y], o)[l] = v; };
+let engines = [], scenarios = [], file, eng, val = {}, runs = [], cur, ctx, node, gains = [], started = 0, offset = 0;
+const pipes = e => e.exhaust.pipes, tail = e => pipes(e).filter(p => p.to.startsWith('open:')), prim = e => pipes(e).filter(p => p.from.startsWith('cyl:')), front = e => pipes(e).filter(p => !p.from.startsWith('cyl:') && !p.to.startsWith('open:'));
+const special = {
+ 'cam.overlap': { get: e => e.cam.ex_close - e.cam.in_open, set: (e, v) => { const d = (v - (e.cam.ex_close - e.cam.in_open)) / 2; e.cam.ex_close += d; e.cam.in_open -= d; } },
+ primary: { get: () => 1, set: (e, v) => prim(e).forEach(p => p.len *= v) },
+ front: { get: e => front(e).length ? 1 : undefined, set: (e, v) => front(e).forEach(p => p.len *= v) },
+ 'tail.len': { get: e => tail(e)[0].len, set: (e, v) => tail(e).forEach(p => p.len = v) },
+ 'tail.d': { get: e => typeof tail(e)[0].d === 'number' ? tail(e)[0].d : undefined, set: (e, v) => tail(e).forEach(p => p.d = v) },
+ liner: { get: e => { const l = tail(e)[0].liner; return l ? l[1] - l[0] : undefined; }, set: (e, v) => tail(e).forEach(p => p.liner[1] = p.liner[0] + v) },
+};
+const read = (e, p) => special[p] ? special[p].get(e) : get(e, p);
+function build() { const e = clone(file); for (const [p, v] of Object.entries(val)) special[p] ? special[p].set(e, v) : put(e, p, v); return e; }
+function show(o, v, s, u) { const x = v * s; o.textContent = (Math.abs(x) >= 100 ? x.toFixed(0) : +x.toFixed(2)) + (u ? ' ' + u : ''); }
+function params() {
+  $('params').replaceChildren(...P.filter(q => read(file, q[0]) !== undefined).map(([p, l, a, b, st, s, u]) => {
+    const d = document.createElement('label'); d.className = 'p';
+    const n = document.createElement('span'), o = document.createElement('output'), i = document.createElement('input'), v0 = read(file, p);
+    n.textContent = l; i.type = 'range'; i.min = Math.min(a, v0); i.max = Math.max(b, v0); i.step = st; i.value = val[p] ?? v0; show(o, val[p] ?? v0, s, u); d.classList.toggle('changed', p in val);
+    i.oninput = () => { val[p] = +i.value; show(o, val[p], s, u); d.classList.add('changed'); };
+    d.append(n, o, i); return d;
+  }));
+}
+function pick() { file = engines.find(e => e.name === $('engine').value).data; val = {}; params(); const l = file.listener.pos; ['lx', 'ly', 'lz'].forEach((k, i) => $(k).value = l[i]); }
+function bindOut(root) { root.querySelectorAll('.p').forEach(d => { const i = d.querySelector('input'), o = d.querySelector('output'); const f = () => o.textContent = i.value; i.addEventListener('input', f); f(); }); }
+function scenario() {
+  if ($('scenario').value !== '*') return scenarios.find(s => s.name === $('scenario').value).data;
+  const r = +$('s_rpm').value;
+  return { title: `Steady ${r} rpm, throttle ${Math.round($('s_thr').value * 100)} %`, duration: +$('s_dur').value, start: { rpm: r, warm: 1.6 }, tracks: { rpm: [[0, r]], throttle: [[0, +$('s_thr').value]] } };
+}
+async function api(u, body) { const r = await fetch(u, body ? { method: 'POST', body: JSON.stringify(body) } : {}); if (!r.ok) throw Error(await r.text() || r.status); return r.json(); }
+const fail = e => $('err').textContent = e ? 'Failed: ' + (e.message || e) : '';
+async function simulate() {
+  fail(); $('go').disabled = true; $('prog').hidden = false; $('prog').value = 0;
+  try {
+    const sc = scenario(), engine = build(), changes = Object.keys(val).map(p => P.find(q => q[0] === p)[1]);
+    const { id } = await api('/api/render', { engine, scenario: sc });
+    let j;
+    do { await new Promise(r => setTimeout(r, 250)); j = await api('/api/job/' + id); $('prog').value = j.progress || 0; if (j.error) throw Error(j.error); } while (!j.done);
+    const run = { id, j, title: sc.title, note: $('engine').value + (changes.length ? ', changed: ' + changes.join(', ') : ''), secs: sc.duration, pos: sc.listener?.pos };
+    if (run.pos) ['lx', 'ly', 'lz'].forEach((k, i) => $(k).value = run.pos[i]);
+    await fetchStems(run); runs.unshift(run); runs = runs.slice(0, 12); choose(run); play();
+  } catch (e) { fail(e); }
+  $('go').disabled = false; $('prog').hidden = true;
+}
+async function fetchStems(run) {
+  ctx ??= new AudioContext({ sampleRate: 48000 });
+  const at = [$('lx').value, $('ly').value, $('lz').value].join(','), g = $('ground').checked ? .85 : 0;
+  run.buf = await Promise.all(['exhaust', 'intake', 'mech', 'body'].map(async s => {
+    const r = await fetch(`/api/wav/${run.id}/${s}/${at}/${g}/${$('place').value}`); if (!r.ok) throw Error('sound no longer kept');
+    run.pa = +r.headers.get('X-Full-Scale-Pa'); return ctx.decodeAudioData(await r.arrayBuffer());
+  }));
+}
+function list() {
+  $('runs').replaceChildren(...runs.map(r => { const d = document.createElement('div'); d.className = 'run' + (r === cur ? ' on' : ''); const t = document.createElement('div'), b = document.createElement('b'), n = document.createElement('div'), k = document.createElement('button'); b.textContent = r.title; n.textContent = r.note; n.className = 'soft'; t.append(b, n); k.textContent = 'Listen'; k.onclick = () => { choose(r); play(); }; d.append(t, k); return d; }));
+}
+function choose(r) { stop(); cur = r; offset = 0; $('title').textContent = r.title; $('play').disabled = $('move').disabled = false; list(); spectrogram(); }
+const db = v => v <= -40 ? 0 : 10 ** (v / 20);
+function play() {
+  stop(); ctx.resume(); const out = ctx.createGain(); out.gain.value = $('vol').value; out.connect(ctx.destination); node = { out, src: [] };
+  gains = cur.buf.map((b, i) => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; s.loop = $('loop').checked; g.gain.value = db(+document.querySelectorAll('.st')[i].value); s.connect(g).connect(out); s.start(0, offset); node.src.push(s); return g; });
+  const me = node; node.src[0].onended = () => { if (node === me) { stop(); offset = 0; draw(); } };
+  started = ctx.currentTime - offset; $('play').textContent = 'Stop'; requestAnimationFrame(tick);
+}
+function stop() { if (!node) return; const n = node; node = null; n.src.forEach(s => s.stop()); $('play').textContent = 'Play'; }
+const now = () => node ? (ctx.currentTime - started) % cur.buf[0].duration : offset;
+function tick() { draw(); if (node) requestAnimationFrame(tick); }
+function size(c) { const r = devicePixelRatio || 1; c.width = c.clientWidth * r; c.height = c.clientHeight * r; const x = c.getContext('2d'); x.setTransform(r, 0, 0, r, 0, 0); return x; }
+function draw() {
+  if (!cur) return; const c = $('curve'), x = size(c), w = c.clientWidth, h = c.clientHeight, j = cur.j, top = Math.max(...j.rpm, 1000), n = j.rpm.length - 1, ink = getComputedStyle(document.body).color;
+  x.fillStyle = ink; x.globalAlpha = .15; x.beginPath(); x.moveTo(0, h); j.throttle.forEach((v, i) => x.lineTo(i / n * w, h - v * (h - 18))); x.lineTo(w, h); x.fill();
+  x.globalAlpha = 1; x.strokeStyle = ink; x.lineWidth = 2; x.beginPath(); j.rpm.forEach((v, i) => x.lineTo(i / n * w, h - 2 - v / top * (h - 20))); x.stroke();
+  const t = now() / cur.secs, i = Math.min(n, Math.floor(t * n)); x.font = '12px "Segoe UI", sans-serif'; x.fillText(`${Math.round(j.rpm[i])} rpm, ${Math.round(j.torque[i])} Nm, manifold ${j.map[i].toFixed(2)} bar`, 4, 12); x.fillRect(t * w, 16, 1.5, h);
+}
+$('curve').onclick = $('spec').onclick = e => { if (!cur) return; offset = e.offsetX / e.target.clientWidth * cur.secs; play(); };
+function mixed() { const g = [...document.querySelectorAll('.st')].map(i => db(+i.value)), o = new Float32Array(cur.buf[0].length); cur.buf.forEach((b, k) => { const d = b.getChannelData(0); for (let i = 0; i < o.length; i++) o[i] += g[k] * d[i]; }); return o; }
+function spectrogram() {
+  draw(); const c = $('spec'), W = 640, H = 200, N = 4096, y = mixed(), im = new ImageData(W, H), re = new Float64Array(N), ii = new Float64Array(N), win = Float64Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), P = new Float32Array(W * H); let top = -999;
+  for (let x = 0; x < W; x++) {
+    const s = Math.floor(x / W * y.length) - N / 2; for (let i = 0; i < N; i++) { re[i] = (y[s + i] || 0) * win[i]; ii[i] = 0; } fft(re, ii);
+    for (let r = 0; r < H; r++) { const f0 = 30 * (16000 / 30) ** ((H - 1 - r) / H), f1 = 30 * (16000 / 30) ** ((H - r) / H); let a = Math.floor(f0 * N / 48000), b = Math.max(a + 1, Math.floor(f1 * N / 48000)), m = 0; for (let k = a; k < b; k++) m = Math.max(m, re[k] ** 2 + ii[k] ** 2); const v = 10 * Math.log10(m + 1e-12); P[r * W + x] = v; if (v > top) top = v; }
+  }
+  for (let i = 0; i < P.length; i++) { const v = Math.max(0, Math.min(1, (P[i] - top + 75) / 75)); im.data.set([255 * Math.min(1, v * 1.7), 255 * Math.max(0, v * 1.7 - .55), 255 * Math.max(0, v < .5 ? v * .8 : v * 2.4 - 1.5), 255], i * 4); }
+  c.width = W; c.height = H; c.getContext('2d').putImageData(im, 0, 0);
+}
+function fft(re, im) { const n = re.length; for (let i = 1, j = 0; i < n; i++) { let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } } for (let l = 2; l <= n; l <<= 1) { const a = -2 * Math.PI / l, wr = Math.cos(a), wi = Math.sin(a); for (let i = 0; i < n; i += l) { let c = 1, s = 0; for (let k = 0; k < l / 2; k++) { const p = i + k, q = p + l / 2, tr = re[q] * c - im[q] * s, ti = re[q] * s + im[q] * c; re[q] = re[p] - tr; im[q] = im[p] - ti; re[p] += tr; im[p] += ti; [c, s] = [c * wr - s * wi, c * wi + s * wr]; } } } }
+$('go').onclick = simulate; $('play').onclick = () => { if (node) { offset = now(); stop(); draw(); } else play(); };
+$('vol').oninput = () => { if (node) node.out.gain.value = $('vol').value; };
+document.querySelectorAll('.st').forEach((s, i) => { s.addEventListener('input', () => { if (node) gains[i].gain.value = db(+s.value); }); s.addEventListener('change', () => cur && spectrogram()); });
+$('place').onchange = () => cur && $('move').click();
+$('move').onclick = async () => { fail(); try { await fetchStems(cur); spectrogram(); play(); } catch (e) { fail(e); } };
+$('reset').onclick = () => { val = {}; params(); };
+$('copy').onclick = async () => {
+  const a = clone(file), b = build(), out = [], walk = (x, y, p) => { if (x && typeof x === 'object') for (const k in y) walk(x[k], y[k], p ? p + '.' + k : k); else if (x !== y) out.push(`--set ${p}=${+(+y).toPrecision(5)}`); };
+  walk(a, b, ''); await navigator.clipboard.writeText(out.join(' ')); $('copy').textContent = out.length ? 'Copied' : 'Nothing changed'; setTimeout(() => $('copy').textContent = 'Copy changes as command line', 1500);
+};
+$('engine').onchange = pick; $('scenario').onchange = () => { $('steady').hidden = $('scenario').value !== '*'; const s = scenarios.find(s => s.name === $('scenario').value); if (s?.data.engine) { $('engine').value = s.data.engine; pick(); } };
+addEventListener('resize', draw);
+(async () => {
+  try {
+    [engines, scenarios] = await Promise.all([api('/api/engines'), api('/api/scenarios')]);
+    $('engine').replaceChildren(...engines.map(e => new Option(e.data.title, e.name))); $('engine').value = 'fastback';
+    $('scenario').replaceChildren(new Option('Steady speed and throttle', '*'), ...scenarios.map(s => new Option(s.data.title, s.name))); $('scenario').value = 'idle';
+    pick(); bindOut($('steady')); document.querySelectorAll('.st').forEach(s => { const o = s.parentElement.querySelector('output'), f = () => o.textContent = +s.value <= -40 ? 'off' : s.value; s.addEventListener('input', f); f(); });
+  } catch (e) { fail(e); }
+})();
+</script>
+</body>
+</html>

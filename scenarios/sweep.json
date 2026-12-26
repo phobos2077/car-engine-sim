@@ -1,0 +1,10 @@
+{
+  "order": 9,
+  "title": "Slow full-load sweep, 1000 to 6500 rpm",
+  "duration": 11,
+  "start": {"rpm": 1000, "warm": 2},
+  "tracks": {
+    "rpm": [[0, 1000], [0.5, 1000], [10.5, 6500], [11, 6500]],
+    "throttle": [[0, 1]]
+  }
+}

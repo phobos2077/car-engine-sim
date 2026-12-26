@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Simulated engine: listen and compare</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#f6f4f0, #191816); --card: light-dark(#fff, #242220); --ink: light-dark(#23201c, #ece7df); --soft: light-dark(#6d665c, #a59d91); --line: light-dark(#ddd6ca, #3a3733); --hot: light-dark(#b4451a, #ef8354); }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 16px 80px; }
+h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; }
+h2 { font-size: 20px; margin: 40px 0 8px; }
+p { margin: 0 0 12px; max-width: 68ch; }
+.soft { color: var(--soft); font-size: 14px; }
+.row { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 10px 0; }
+.head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.head b { font-weight: 600; }
+canvas { display: block; width: 100%; height: 56px; margin: 6px 0; cursor: pointer; }
+button { font: inherit; font-size: 14px; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; margin: 0 4px 4px 0; cursor: pointer; }
+button:hover { border-color: var(--hot); }
+button:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+button[aria-pressed=true] { background: var(--hot); border-color: var(--hot); color: light-dark(#fff, #1c1108); }
+audio { width: 100%; margin-top: 6px; }
+label.vol { font-size: 14px; color: var(--soft); display: flex; gap: 8px; align-items: center; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Simulated engine: listen and compare</h1>
+<p>Every sound here was calculated: combustion in eight cylinders, gas and pressure waves in the pipes, what leaves the stack, the intake and the engine block, the engine shaking on its mounts, the sheet metal, and the echoes. No recordings are inside.</p>
+<p class="soft">Each clip is brought to about the same peak level, because full throttle is some 25 dB louder than idle. The real level at the listener is given on the right. Listen in the street 3 m beside the car, from the driver's seat with the side windows down, or 15 m behind it. Best on headphones: the sound is calculated for two ears. The line shows the engine speed; click it to jump.</p>
+<label class="vol">Volume <input id="vol" type="range" min="0" max="1" step="0.01" value="0.6"></label>
+<h2>The fastback</h2>
+<div id="car"></div>
+<h2>A stock 1960s big-block</h2>
+<p class="soft">A second engine with the data of a stock 7 l V8 with silencers.</p>
+<div id="check"></div>
+</main>
+<script>
+const DATA = /*DATA*/[];
+const all = [];
+const vol = document.getElementById('vol');
+vol.oninput = () => all.forEach(a => a.volume = vol.value);
+function player(box) {
+  const a = document.createElement('audio');
+  a.controls = true; a.preload = 'none'; a.volume = vol.value;
+  a.onplay = () => all.forEach(o => { if (o !== a) o.pause(); });
+  all.push(a); box.append(a);
+  return a;
+}
+function head(box, title, note) {
+  const h = document.createElement('div'); h.className = 'head';
+  const b = document.createElement('b'); b.textContent = title;
+  const s = document.createElement('span'); s.className = 'soft'; s.textContent = note;
+  h.append(b, s); box.append(h);
+}
+function graph(box, d, a) {
+  const c = document.createElement('canvas'); box.append(c);
+  const top = Math.max(1000, ...d.rpm);
+  const draw = () => {
+    const r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+    if (c.width !== w * r) { c.width = w * r; c.height = h * r; }
+    const x = c.getContext('2d'), css = getComputedStyle(document.body);
+    x.setTransform(r, 0, 0, r, 0, 0); x.clearRect(0, 0, w, h);
+    x.lineWidth = 2; x.lineJoin = 'round'; x.strokeStyle = css.getPropertyValue('--soft');
+    x.strokeStyle = css.color; x.globalAlpha = .55; x.beginPath();
+    d.rpm.forEach((v, i) => x.lineTo(i / (d.rpm.length - 1) * w, h - 3 - v / top * (h - 20)));
+    x.stroke(); x.globalAlpha = 1;
+    const t = a.currentTime / d.secs, i = Math.min(d.rpm.length - 1, Math.floor(t * d.rpm.length));
+    x.fillStyle = css.color; x.font = '12px "Segoe UI", sans-serif';
+    x.fillText((a.currentTime ? d.rpm[i] : Math.max(...d.rpm)) + (a.currentTime ? ' rpm' : ' rpm at most'), 0, 11);
+    if (a.currentTime) { x.fillRect(t * w, 14, 1.5, h - 14); }
+  };
+  c.onclick = e => { a.currentTime = e.offsetX / c.clientWidth * d.secs; draw(); if (a.paused) a.play(); };
+  const loop = () => { draw(); if (!a.paused) requestAnimationFrame(loop); };
+  a.addEventListener('play', loop); a.addEventListener('seeked', draw); a.addEventListener('pause', draw);
+  new ResizeObserver(draw).observe(c);
+}
+function row(d, to) {
+  const box = document.createElement('div'); box.className = 'row'; to.append(box);
+  head(box, d.title, d.db + ' dB');
+  const slot = document.createElement('div'), bar = document.createElement('div');
+  const a = player(slot);
+  graph(box, d, a); box.append(bar, slot);
+  const kinds = d.places ? [['street', 'In the street'], ['cabin', "Driver's seat"], ['far', 'Street, 15 m behind'], ['open', 'Open ground, no echoes']] : [['open', 'Simulation']];
+  kinds.push(['exhaust', 'only exhaust'], ['intake', 'only intake and blower'], ['mech', 'only engine block'], ['body', 'only bodywork']);
+  const url = k => `${d.name}_${k}.wav`, first = kinds[0][0];
+  a.src = url(first);
+  kinds.forEach(([k, label]) => {
+    const b = document.createElement('button'); b.textContent = label; b.setAttribute('aria-pressed', k === first);
+    b.onclick = () => {
+      const t = a.currentTime, on = !a.paused;
+      bar.querySelectorAll('button').forEach(q => q.setAttribute('aria-pressed', q === b));
+      a.src = url(k);
+      a.addEventListener('loadedmetadata', () => { a.currentTime = t; if (on) a.play(); }, { once: true });
+      a.load();
+      if (!on && !t) a.play();
+    };
+    bar.append(b);
+  });
+}
+const by = id => document.getElementById(id);
+DATA.filter(d => !d.name.startsWith('check')).forEach(d => row(d, by('car')));
+DATA.filter(d => d.name.startsWith('check')).forEach(d => row(d, by('check')));
+</script>
+</body>
+</html>

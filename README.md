@@ -1,0 +1,57 @@
+# Engine simulator
+
+Calculates the sound of a V8 from its physics. Gas flows through every pipe, eight cylinders burn, the crank turns, metal rings, and the sound travels to your ears. No samples and no drawn waveforms.
+
+Start the engine, step on the throttle, and watch pressure waves run through the pipes in 3D. Slow time down to 1/500 to see them.
+
+## Run it
+
+Download the file for your system from the Releases page, unpack it, start `engine_sim`. It opens a page in your browser; the program only listens on your own computer. It needs a browser with WebGL 2 and, on PCs, a processor with AVX2 (most since 2015).
+
+Controls: Start button, throttle slider or W, brake S, gears, time from real to 1/500. Every number of the engine can be changed while it runs.
+
+There is also a version that runs entirely in the browser (WebAssembly). It uses a coarser calculation by default, with less treble above 1.5 kHz.
+
+## Your own engine
+
+`engine_sim export` writes the built-in engines and scenarios as JSON files into the folders `engines` and `scenarios`. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
+
+## Sound files
+
+```
+engine_sim render pull --place street --out pull   # WAV files: mix and single sources
+engine_sim demo                                    # all scenarios and a page to listen, in out/listen
+engine_sim loops --out my_game/audio               # seamless loops at 12 speeds, on and off throttle, for games
+engine_sim help                                    # everything else
+```
+
+`loops` also writes the level of every loop as a GDScript table for Godot. All loops have 3072 samples per engine cycle, so one playback rate keeps them in step.
+
+## Build
+
+Rust, no other dependencies:
+
+```
+cargo build --release        # target/release/engine_sim
+cargo test --release         # checks against theory, about 20 s
+```
+
+Browser version:
+
+```
+rustup target add wasm32-unknown-unknown
+cargo rustc --release --lib --crate-type cdylib --target wasm32-unknown-unknown
+target/release/engine_sim site site target/wasm32-unknown-unknown/release/engine_sim.wasm
+```
+
+Then put the folder `site` on any web server.
+
+## How it works
+
+[docs/model.md](docs/model.md) has equations, checks against theory, comparison with recordings and limits. [docs/pipeline.html](docs/pipeline.html) shows the whole chain on one page.
+
+Not everything is derived: strength of turbulence, resonances of block and bodywork, and the scatter between cycles are plausible values, set by comparing spectra with recordings of real V8s.
+
+## Licence
+
+MIT

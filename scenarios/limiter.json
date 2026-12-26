@@ -1,0 +1,9 @@
+{
+  "order": 8,
+  "title": "Rev limiter in neutral, back to idle",
+  "duration": 7,
+  "start": {"warm": 2.5},
+  "tracks": {
+    "throttle": [[0, 0], [0.5, 0], [0.6, 1], [2.6, 1], [2.7, 0]]
+  }
+}

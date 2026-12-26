@@ -1,0 +1,12 @@
+{
+  "order": 12,
+  "title": "Check engine: held at 1750 rpm",
+  "engine": "bigblock_mufflers",
+  "duration": 6,
+  "start": {"rpm": 1750, "warm": 2},
+  "listener": {"pos": [0, 1.8, 4.0], "ground": 0.85},
+  "tracks": {
+    "rpm": [[0, 1750]],
+    "throttle": [[0, 0.1]]
+  }
+}

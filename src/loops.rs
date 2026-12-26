@@ -1,0 +1,200 @@
+//! Material for the game: seamless loops over engine speed and load heard from three places, start-up, stop, level table.
+use crate::dsp;
+use crate::json::Json;
+use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
+use crate::sim::{run, Grid, Take, Tele};
+use std::path::Path;
+
+pub const RPMS: [f64; 12] = [850.0, 1100.0, 1400.0, 1750.0, 2200.0, 2700.0, 3300.0, 4000.0, 4700.0, 5400.0, 6100.0, 6800.0];
+/// name, throttle
+pub const LOADS: [(&str, f64); 2] = [("off", 0.0), ("full", 1.0)];
+/// Samples per engine cycle in every loop: all loops then run in step at one common playback rate.
+pub const PER_CYCLE: usize = 3072;
+/// Where the game listens: at the driver's seat (two ears), beside the car, 15 m down the street (one ear each; the game
+/// gives them their direction).
+pub const SETS: [&str; 3] = ["inside", "near", "far"];
+
+/// Time (s) at which the crank has turned `revs`.
+fn time_at(t: &[Tele], revs: f64) -> f64 {
+    let i = t.partition_point(|x| x.revs < revs).clamp(1, t.len() - 1);
+    let (a, b) = (&t[i - 1], &t[i]);
+    a.t + (b.t - a.t) * (revs - a.revs) / (b.revs - a.revs)
+}
+
+/// Whole engine cycles of a steady run, sampled evenly over the crank angle (starting at angle 0 of the cycle); the end
+/// fades into what came before the start, at the same crank angle.
+pub fn cut_loop(x: &[f32], t: &[Tele], cycles: usize) -> Vec<f32> {
+    let fade = ((0.25 * t[0].rpm / 120.0).ceil() as usize).max(1);
+    let r0 = (t[0].revs / 2.0).ceil() * 2.0;
+    let step = 120.0 / t[0].rpm * 48e3 / PER_CYCLE as f64; // samples of x per sample of the loop
+    let fc = 0.95f64.min(0.95 / step);
+    let half = (12.0 / fc).ceil();
+    let at = |k: usize| -> f64 {
+        let p = time_at(t, r0 + 2.0 * k as f64 / PER_CYCLE as f64) * 48e3;
+        let (i0, i1) = ((p - half).ceil().max(0.0) as usize, ((p + half) as usize).min(x.len() - 1));
+        (i0..=i1).map(|i| {
+            let d = i as f64 - p;
+            let s = if d.abs() < 1e-9 { fc } else { (std::f64::consts::PI * fc * d).sin() / (std::f64::consts::PI * d) };
+            x[i] as f64 * s * (0.5 + 0.5 * (std::f64::consts::PI * d / half).cos())
+        }).sum()
+    };
+    let (n, f) = (cycles * PER_CYCLE, fade * PER_CYCLE);
+    (0..n).map(|i| {
+        let y = at(f + i);
+        if i < n - f { return y as f32; }
+        let w = ((i + f - n) as f64 + 0.5) / f as f64;
+        // between equal gain (engine orders add in phase) and equal power (noise does not)
+        (y * (1.0 - w).powf(0.7) + at(i + f - n) * w.powf(0.7)) as f32
+    }).collect()
+}
+
+/// Number of engine cycles for a loop of at least `secs` in which the blower also makes (nearly) whole pulses, so that its
+/// tone keeps its phase where the loop closes.
+pub fn cycles_for(secs: f64, rpm: f64, pulses_per_cycle: f64) -> f64 {
+    let n0 = (secs * rpm / 120.0).ceil().max(4.0);
+    let off = |n: f64| { let x = n * pulses_per_cycle; (x - x.round()).abs() };
+    (0..14).map(|i| n0 + i as f64).find(|&n| off(n) < 0.045).unwrap_or(n0)
+}
+
+/// What the three sets hear.
+fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
+    let here = Listener::read(e, e);
+    let l = [Listener::driver(), Listener { place: Place::Street, ..here }, Listener { place: Place::Street, pos: FAR, ..here }];
+    l.iter().enumerate().map(|(i, &l)| {
+        if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] }
+    }).collect()
+}
+
+/// Writes one sound; returns (level at the listener in dB SPL, level of the file in dBFS), both rms over all ears.
+fn save(out: &Path, name: &str, x: &[Vec<f32>]) -> Result<(f64, f64), String> {
+    let g = 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max);
+    let c: Vec<&[f32]> = x.iter().map(|c| &c[..]).collect();
+    dsp::write_wav(&out.join(format!("{name}.wav")), &c, 48_000, g).map_err(|e| e.to_string())?;
+    let r = (x.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / x.len() as f64).sqrt().max(1e-9);
+    Ok((20.0 * (r / 2e-5).log10(), 20.0 * (r * g as f64).log10()))
+}
+
+/// Loops over speed and load, start-up and stop for the three sets, and the table of their levels as GDScript.
+pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usize) -> Result<(), String> {
+    let mut e = eng.clone();
+    e.set("limiter_rpm", Json::Num(9000.0))?; // the grid reaches past the limiter
+    let total = RPMS.len() * LOADS.len() + shots.len();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let rows = std::sync::Mutex::new(vec![]);
+    let loops = std::sync::Mutex::new(vec![]);
+    let err = std::sync::Mutex::new(None);
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if i >= total { return; }
+                let one = || -> Result<Vec<(f64, f64)>, String> {
+                    if i < RPMS.len() * LOADS.len() {
+                        let l = one_loop(&e, i)?;
+                        loops.lock().unwrap().push((i, l));
+                        return Ok(vec![]);
+                    }
+                    let (n, sc) = &shots[i - RPMS.len() * LOADS.len()];
+                    // start-up from the first turn of the starter to the settled idle; stop from the moment the ignition goes off
+                    let (from, to) = if n == "stop" { (1.2, 3.6) } else { (0.34, 5.0) };
+                    let t = run(eng, sc, Grid::default(), 1, &|_| {})?;
+                    println!("{n}: rpm every 0.1 s {:?}", t.tele.iter().step_by(100).map(|x| x.rpm.round()).collect::<Vec<_>>());
+                    hear(&t, eng).iter().zip(SETS).map(|(x, set)| {
+                        let x: Vec<Vec<f32>> = x.iter().map(|c| {
+                            let mut c = c[(from * 48e3) as usize..(to * 48e3) as usize].to_vec();
+                            let (n, f) = (c.len(), 24_000);
+                            for i in 0..f { c[n - 1 - i] *= i as f32 / f as f32; }
+                            for i in 0..96 { c[i] *= i as f32 / 96.0; }
+                            c
+                        }).collect();
+                        save(out, &format!("{set}_{n}"), &x)
+                    }).collect()
+                };
+                match one() {
+                    Ok(r) => { println!("{} of {total}", i + 1); rows.lock().unwrap().push((i, r)); }
+                    Err(e) => *err.lock().unwrap() = Some(e),
+                }
+            });
+        }
+    });
+    if let Some(e) = err.into_inner().unwrap() {
+        return Err(e);
+    }
+    let mut loops = loops.into_inner().unwrap();
+    loops.sort_by_key(|x| x.0);
+    let mut rows = rows.into_inner().unwrap();
+    rows.retain(|x: &(usize, Vec<_>)| !x.1.is_empty());
+    let mut loops: Vec<_> = loops.into_iter().map(|x| x.1).collect();
+    in_step(&mut loops);
+    for (i, l) in loops.iter().enumerate() {
+        let name = format!("{:04}_{}", RPMS[i / LOADS.len()] as u32, LOADS[i % LOADS.len()].0);
+        rows.push((i, l.iter().zip(SETS).map(|(x, set)| save(out, &format!("{set}_{name}"), x)).collect::<Result<_, _>>()?));
+    }
+    rows.sort_by_key(|x| x.0);
+    let list = |k: usize, set: usize, i0: usize| -> String {
+        (0..RPMS.len()).map(|r| { let v = rows[i0 + r * LOADS.len()].1[set]; format!("{:.1}", if k == 0 { v.0 } else { v.1 }) }).collect::<Vec<_>>().join(", ")
+    };
+    let mut g = format!("class_name EngineLoops\nextends RefCounted\n## Written by `engine_sim loops`; do not edit.\n## {}.\n\nconst CYCLE_SAMPLES: int = {PER_CYCLE}      ## samples per engine cycle (two turns) in every loop\nconst RATE: float = 48000.0\nconst RPM: Array[float] = {:?}\nconst LOADS: Array[String] = {:?}\n", eng.s("title"), RPMS, LOADS.map(|l| l.0));
+    for (k, name, what) in [(0, "SPL", "level at the listening place (dB SPL, rms)"), (1, "FILE_DB", "level of the file (dBFS, rms)")] {
+        g += &format!("## set -> [off, full] -> per speed: {what}\nconst {name}: Dictionary = {{\n");
+        for (i, set) in SETS.iter().enumerate() {
+            g += &format!("\t&\"{set}\": [[{}],\n\t\t[{}]],\n", list(k, i, 0), list(k, i, 1));
+        }
+        g += "}\n";
+    }
+    g += "## set_shot -> (level at the listening place, level of the file)\nconst SHOTS: Dictionary = {\n";
+    for (j, (n, _)) in shots.iter().enumerate() {
+        for (i, set) in SETS.iter().enumerate() {
+            let v = rows[RPMS.len() * LOADS.len() + j].1[i];
+            g += &format!("\t&\"{set}_{n}\": Vector2({:.1}, {:.1}),\n", v.0, v.1);
+        }
+    }
+    g += "}\n";
+    std::fs::write(out.join("engine_loops.gd"), g).map_err(|e| e.to_string())
+}
+
+/// The way from the cylinders to the ear takes a fixed time, so the same beat arrives at another crank angle at every speed
+/// and neighbouring loops would partly cancel while they are blended. Every loop is therefore turned (they are closed
+/// circles) to where its mean cycle fits best to the loops it is blended with: the next lower speed and the other load.
+fn in_step(loops: &mut [Vec<Vec<Vec<f32>>>]) {
+    let mean = |x: &[Vec<f32>]| -> Vec<Vec<f64>> {
+        x.iter().map(|c| {
+            let mut m = vec![0.0; PER_CYCLE];
+            c.iter().enumerate().for_each(|(i, &v)| m[i % PER_CYCLE] += v as f64);
+            let r = m.iter().map(|v| v * v).sum::<f64>().sqrt().max(1e-12);
+            m.iter().map(|v| v / r).collect()
+        }).collect()
+    };
+    let n = LOADS.len();
+    for set in 0..SETS.len() {
+        // full throttle first, it is the louder one
+        for i in (0..RPMS.len()).flat_map(|r| [r * n + 1, r * n]) {
+            let mut to = vec![];
+            if i >= n { to.push(mean(&loops[i - n][set])); }
+            if i % n == 0 { to.push(mean(&loops[i + 1][set])); }
+            let m = mean(&loops[i][set]);
+            let fit = |k: usize| -> f64 {
+                to.iter().flat_map(|t| t.iter().zip(&m)).map(|(t, m)| (0..PER_CYCLE).map(|j| t[j] * m[(j + k) % PER_CYCLE]).sum::<f64>()).sum()
+            };
+            let best = (0..PER_CYCLE).map(|k| (fit(k), k)).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
+            if !to.is_empty() {
+                for c in loops[i][set].iter_mut() { c.rotate_left(best.1); }
+            }
+        }
+    }
+}
+
+fn one_loop(e: &Json, i: usize) -> Result<Vec<Vec<Vec<f32>>>, String> {
+    let (rpm, (_, thr)) = (RPMS[i / LOADS.len()], LOADS[i % LOADS.len()]);
+    // long at idle, where the ear follows single beats
+    let secs = (3.0 - (rpm - 850.0) / 3150.0 * 1.8).clamp(1.2, 3.0);
+    let pulses = 2.0 * e.f_or("intake.blower.ratio", 0.0) * e.f_or("intake.blower.pockets", 0.0);
+    let cycles = cycles_for(secs, rpm, pulses) as usize;
+    let dur = (cycles as f64 + 3.0) * 120.0 / rpm + 1.5;
+    // pipes as warm as in normal driving: minutes at full throttle would heat them until the exhaust turns shrill
+    let sc = Json::parse(&format!(r#"{{"duration":{dur},"start":{{"rpm":{rpm},"warm":2.0}},"tracks":{{"rpm":[[0,{rpm}]],"throttle":[[0,{0}],[0.05,{0}],[0.15,{thr}]]}}}}"#, if thr > 0.0 { 0.05 } else { 0.0 }))?;
+    let t = run(e, &sc, Grid::default(), 1 + i as u64, &|_| {})?;
+    // the echoes need a moment to build up
+    let from = t.tele.partition_point(|x| x.t < t.tele[0].t + 0.9);
+    Ok(hear(&t, e).iter().map(|x| x.iter().map(|c| cut_loop(c, &t.tele[from..], cycles)).collect()).collect())
+}

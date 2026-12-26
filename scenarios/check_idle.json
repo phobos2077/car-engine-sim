@@ -1,0 +1,11 @@
+{
+  "order": 11,
+  "title": "Check engine: idle beside the left pipe",
+  "engine": "bigblock_mufflers",
+  "duration": 9,
+  "start": {"warm": 2.5},
+  "listener": {"pos": [-1.0, 1.0, 2.8], "ground": 0.85},
+  "tracks": {
+    "throttle": [[0, 0]]
+  }
+}
