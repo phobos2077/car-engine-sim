@@ -6,11 +6,11 @@ Start the engine, step on the throttle, and watch pressure waves run through the
 
 ## Run it
 
-Download the file for your system from the Releases page, unpack it, start `engine_sim`. It opens a page in your browser; the program only listens on your own computer. It needs a browser with WebGL 2 and, on PCs, a processor with AVX2 (most since 2015).
+Download the file for your system from the [Releases page](https://github.com/phobos2077/car-engine-sim/releases), unpack it, start `engine_sim`. It opens a page in your browser; the program only listens on your own computer. It needs a browser with WebGL 2 and, on PCs, a processor with AVX2 (most since 2015).
 
 Controls: Start button, throttle slider or W, brake S, gears, time from real to 1/500. Every number of the engine can be changed while it runs.
 
-There is also a version that runs entirely in the browser (WebAssembly). It uses a coarser calculation by default, with less treble above 1.5 kHz.
+There is also a [version that runs entirely in the browser](https://phobos2077.github.io/car-engine-sim/) (WebAssembly). It uses a coarser calculation by default, with less treble above 1.5 kHz.
 
 ## Your own engine
 
