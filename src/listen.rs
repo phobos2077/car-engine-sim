@@ -58,7 +58,7 @@ impl Listener {
 pub fn stem_of(name: &str) -> &'static str {
     match name {
         "intake" | "intake_jet" | "belt" | "blower_gear" => "intake",
-        "combustion" | "slap" | "valves" | "timing" | "starter" | "spark" => "mech",
+        "combustion" | "slap" | "valves" | "timing" | "starter" | "starter_case" | "starter_body" | "spark" => "mech",
         "shell" | "floor" | "rattle" => "body",
         _ => "exhaust",
     }
@@ -330,7 +330,8 @@ impl Cabin {
 fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -> Vec<f32> {
     let base = n.strip_suffix("_jet").unwrap_or(n);
     let key = if eng.at(&format!("place.{base}")).is_some() { base } else if n == "belt" || n == "blower_gear" { "blower" } else { "block" };
-    let gain = eng.f_or(&format!("place.{key}.gain"), 1.0);
+    // the starter's way into the cabin is set on its own: how much gets through firewall and mounts is not derived
+    let gain = eng.f_or(&format!("place.{key}.gain"), 1.0) * if key == "starter" && cabin.is_some() { eng.f_or("place.starter.cabin_gain", 1.0) } else { 1.0 };
     let s = Src {
         pos: vec3(eng, &format!("place.{key}.pos")),
         axis: eng.at(&format!("place.{key}.axis")).map(|_| vec3(eng, &format!("place.{key}.axis"))),
@@ -354,8 +355,15 @@ fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -
             Some(c) => { add(&mut h, &c.floor, 0.7, 0); add(&mut h, &c.firewall, 0.7, 0); }
         },
         "rattle" => h = send(at([-0.9, 0.8, 0.9]), 1.0),
+        "starter_body" => {
+            let g = eng.f_or("place.starter.body_gain", 1.0);
+            match cabin {
+                None => h = send(at([0.2, 0.3, -0.6]), g),
+                Some(c) => { add(&mut h, &c.floor, 0.7 * g, 0); add(&mut h, &c.firewall, 0.7 * g, 0); }
+            }
+        }
         _ => {
-            let bay = eng.f_or(&format!("place.{key}.bay"), f64::from(key == "block" || n == "belt")) > 0.0;
+            let bay = eng.f_or(&format!("place.{key}.bay"), f64::from(key == "block" || key == "starter" || n == "belt")) > 0.0;
             if !bay {
                 return send(s, gain);
             }
@@ -367,6 +375,9 @@ fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -
                 let mut inner = room(a, b, low, high, s.pos, to, 0.04);
                 if lp > 0.0 { low_pass(&mut inner, lp); }
                 let o = send(src, 1.0);
+                // the convolution ends where its first part ends: far listeners would get nothing of the bay (the running
+                // engine's loops were made like that and stay as they are; the starter is calculated in full)
+                if key == "starter" { inner.resize(inner.len() + o.len(), 0.0); }
                 let mut c = [vec![0.0; inner.len() + o.len()], vec![0.0; inner.len() + o.len()]];
                 convolve2(&inner, &o, &[], &mut c);
                 add(&mut h, &c[0], g * gain, 0);
@@ -382,6 +393,7 @@ fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -
                 for (w, t) in wall.iter_mut().zip(&thin) {
                     *w = (*w as f64 * opening(0.008) + *t as f64 * sheet(0.8, 10.0)) as f32;
                 }
+                if key == "starter" { wall.resize(wall.len() + c.firewall.len(), 0.0); }
                 let mut o = [vec![0.0; wall.len() + c.firewall.len()], vec![0.0; wall.len() + c.firewall.len()]];
                 convolve2(&wall, &c.firewall, &[], &mut o);
                 add(&mut h, &o[0], gain, 0);
@@ -413,7 +425,12 @@ pub fn ears(l: &Listener) -> [V3; 2] {
 
 /// Channels with the same way to the listener go together under this name.
 pub fn group_of(name: &str) -> &str {
-    if stem_of(name) == "mech" { "mech" } else { name }
+    match name {
+        "starter" | "starter_case" => "starter",
+        "starter_body" => name,
+        _ if stem_of(name) == "mech" => "mech",
+        _ => name,
+    }
 }
 /// Where a source sits in the car.
 pub fn place_of(eng: &Json, n: &str) -> V3 {
@@ -422,6 +439,8 @@ pub fn place_of(eng: &Json, n: &str) -> V3 {
         "shell" => [0.0, 1.0, 0.0],
         "floor" => [0.0, 0.3, 0.1],
         "rattle" => [-0.9, 0.8, 0.9],
+        "starter_body" => [0.0, 0.3, -0.4],
+        "starter" if eng.at("place.starter").is_none() => vec3(eng, "place.block.pos"),
         _ => vec3(eng, &format!("place.{}.pos", if eng.at(&format!("place.{base}")).is_some() { base } else if n == "belt" || n == "blower_gear" { "blower" } else { "block" })),
     }
 }
@@ -455,6 +474,8 @@ pub fn stems_at(take: &Take, eng: &Json, l: Listener, ears: [V3; 2]) -> Vec<Stem
             None => groups.push((st, key, x.clone())),
         }
     }
+    // a starter that never ran is left out: it would move the common start of an engine that only runs
+    groups.retain(|g| !(g.1.starts_with("starter") && g.2.iter().all(|&v| v == 0.0)));
     // common start: no needless silence, but the differences between the sources stay
     let names: Vec<String> = groups.iter().map(|g| g.1.clone()).collect();
     let hs = responses(eng, &names, &l, ears);

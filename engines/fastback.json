@@ -28,7 +28,8 @@
       {"from": "merge", "to": "open:stack", "len": 2.35, "d": 0.085, "wall": 600, "liner": [0.08, 0.26, 0.135, 8]}
     ]
   },
-  "starter": {"torque": 420, "free_rpm": 330},
+  "starter": {"torque": 530, "free_rpm": 590, "knee_rpm": 285, "ring_teeth": 168, "pinion_teeth": 9, "reduction": 3.5, "drive_teeth": 11, "commutator_bars": 29,
+    "armature_inertia": 0.9e-4, "backlash": 7e-4, "tooth_error": 3.5e-5, "unbalance": 5e-5, "loudness": 1.0, "body_share": 1.0, "leak": [1, 3, 30, 1, 12, 1, 1, 16]},
   "mech": {"seed": 5, "piston_clearance": 9e-5},
   "body": {"on": 1, "engine_mass": 300, "engine_roll_inertia": 20, "mount_stiffness": 350000, "panel_share": 0.15, "pipe_mass": 9, "pipe_hz": 55, "loose_preload": 3, "hood_gap": 0.05},
   "cabin": {"window_area": 0.26},
@@ -38,7 +39,8 @@
     "stack": {"pos": [-0.95, 1.86, 0.95], "axis": [0, 0.95, 0.30], "radius": 0.0425},
     "intake": {"pos": [0, 1.20, -1.25], "axis": [0, 0, -1], "radius": 0.08},
     "blower": {"pos": [0, 1.02, -1.30], "gain": 0.8},
-    "block": {"pos": [0, 0.65, -1.30]}
+    "block": {"pos": [0, 0.65, -1.30]},
+    "starter": {"pos": [0.24, 0.42, -0.72], "bay": 1, "gain": 0.32, "cabin_gain": 0.295, "body_gain": 0.0154}
   },
   "view": {
     "note": "only for the 3D page: where things are drawn; lengths and widths that sound are those above",

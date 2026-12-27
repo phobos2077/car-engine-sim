@@ -10,7 +10,7 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   (nothing) | serve [port]           run the engine in your browser: 3D view, controls, sound (serve: does not open it)
   render <scenario> [--out prefix]   one scenario (name, a .json file, or JSON text) -> WAVs: mix and stems
   demo                               all scenarios + a page to listen -> out/listen/listen.html
-  loops [--out dir]                  loops over speed and load, start, stop, for three places, for games -> out/loops/
+  loops [--out dir]                  loops over speed and load, starter, catch, stop, for three places, for games -> out/loops/
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
   export                             writes the built-in engines and scenarios as files to change
   measure <file.wav> ...             third-octave levels of recordings
@@ -95,7 +95,7 @@ fn cli() -> Result<(), String> {
         Some("loops") => {
             let out = opt("--out").map(PathBuf::from).unwrap_or("out/loops".into());
             std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
-            let shots: Vec<_> = files::all("scenarios").into_iter().filter(|s| matches!(s.0.as_str(), "startup" | "stop")).collect();
+            let shots: Vec<_> = files::all("scenarios").into_iter().filter(|s| s.0 == "stop").collect();
             loops::write_set(&eng, &out, &shots, threads)?;
             println!("{}", out.display());
             Ok(())

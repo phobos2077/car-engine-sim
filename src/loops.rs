@@ -1,5 +1,6 @@
 //! Material for the game: seamless loops over engine speed and load heard from three places, start-up, stop, level table.
 use crate::dsp;
+use crate::starter_set;
 use crate::json::Json;
 use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
 use crate::sim::{run, Grid, Take, Tele};
@@ -74,7 +75,7 @@ fn save(out: &Path, name: &str, x: &[Vec<f32>]) -> Result<(f64, f64), String> {
     Ok((20.0 * (r / 2e-5).log10(), 20.0 * (r * g as f64).log10()))
 }
 
-/// Loops over speed and load, start-up and stop for the three sets, and the table of their levels as GDScript.
+/// Loops over speed and load, the start (starter, catch) and stop for the three sets, and the table of their levels as GDScript.
 pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usize) -> Result<(), String> {
     let mut e = eng.clone();
     e.set("limiter_rpm", Json::Num(9000.0))?; // the grid reaches past the limiter
@@ -95,8 +96,8 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
                         return Ok(vec![]);
                     }
                     let (n, sc) = &shots[i - RPMS.len() * LOADS.len()];
-                    // start-up from the first turn of the starter to the settled idle; stop from the moment the ignition goes off
-                    let (from, to) = if n == "stop" { (1.2, 3.6) } else { (0.34, 5.0) };
+                    // from the moment the ignition goes off
+                    let (from, to) = (1.2, 3.6);
                     let t = run(eng, sc, Grid::default(), 1, &|_| {})?;
                     println!("{n}: rpm every 0.1 s {:?}", t.tele.iter().step_by(100).map(|x| x.rpm.round()).collect::<Vec<_>>());
                     hear(&t, eng).iter().zip(SETS).map(|(x, set)| {
@@ -126,6 +127,8 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     rows.retain(|x: &(usize, Vec<_>)| !x.1.is_empty());
     let mut loops: Vec<_> = loops.into_iter().map(|x| x.1).collect();
     in_step(&mut loops);
+    let idle: Vec<(f64, f64)> = loops[0].iter().map(|x| starter_set::a_weighted(x, 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max), RPMS[0] / 120.0 * PER_CYCLE as f64)).collect();
+    let starter = starter_set::write(eng, out)?;
     for (i, l) in loops.iter().enumerate() {
         let name = format!("{:04}_{}", RPMS[i / LOADS.len()] as u32, LOADS[i % LOADS.len()].0);
         rows.push((i, l.iter().zip(SETS).map(|(x, set)| save(out, &format!("{set}_{name}"), x)).collect::<Result<_, _>>()?));
@@ -149,7 +152,18 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
             g += &format!("\t&\"{set}_{n}\": Vector2({:.1}, {:.1}),\n", v.0, v.1);
         }
     }
+    for (i, set) in SETS.iter().enumerate() {
+        g += &format!("\t&\"{set}_catch\": Vector2({:.1}, {:.1}),\n", starter.catch[i].0, starter.catch[i].1);
+    }
     g += "}\n";
+    for (name, what, v) in [("STARTER", "the cranking engine: (A-weighted level at the listening place, A-weighted level of the file)", &starter.crank), ("IDLE_A", "the same of the idle loop off the throttle", &idle)] {
+        g += &format!("## set -> {what}\nconst {name}: Dictionary = {{\n");
+        for (i, set) in SETS.iter().enumerate() {
+            g += &format!("\t&\"{set}\": Vector2({:.1}, {:.1}),\n", v[i].0, v[i].1);
+        }
+        g += "}\n";
+    }
+    g += &format!("## loop of `*_crank.wav` (samples); before it: solenoid and spin-up\nconst CRANK_LOOP := Vector2i({}, {})\nconst CRANK_RPM: float = {:.0}      ## mean speed of the crank in that loop\n", starter.begin, starter.end, starter.rpm);
     std::fs::write(out.join("engine_loops.gd"), g).map_err(|e| e.to_string())
 }
 

@@ -23,7 +23,9 @@ Time step 1/192000 s (halved when the Courant number passes 0.85), cells of 11 m
 | Irregularity | burn time and amount vary per cycle, more with much residual gas; misfire above a residual limit that falls with manifold pressure; fixed differences between cylinders | `engine.rs` |
 | After-fire | unburnt mixture in the exhaust ignites by itself (Arrhenius), from a glowing spot or from a flame that travels | `gas.rs` |
 | Roots blower | six pockets with volume, inlet and outlet ports and leakage; the whine at the intake is their back-flow | `engine.rs` |
-| Crank | gas torque, friction (rising with speed), blower torque, flywheel; starter motor; car mass, gears and clutch; idle air trim | `engine.rs` |
+| Crank | gas torque, friction (rising with speed), blower torque, flywheel; car mass, gears and clutch; idle air trim; choke while cranking | `engine.rs` |
+| Starter | solenoid plunger; series motor; reduction gear; one-way clutch (spring that only pushes); pinion on the ring gear: stiff teeth with play, one or two pairs, faces off by errors that grow with load, worn places on the ring. Motor, pinion and crank move by these forces; some cylinders leak more at cranking speed | `starter.rs` |
+| Starter's metal | 40 modes of motor, gear and bell housing; 40 of floor, tunnel and firewall; the teeth also drive the block | `engine.rs` |
 | Turbulence | random forces on the gas at valves, throttle and bends, scaled with the dynamic pressure, bandwidth by Strouhal number; jet noise at the mouth, power as U^3 M^3 | `engine.rs`, `noise.rs` |
 | Engine on its mounts | roll and heave of a 300 kg block, reaction of gas and piston inertia; rubber that stiffens with frequency; force into the frame | `body.rs` |
 | Exhaust pipe | gas force on the bend, pipe on sprung brackets, bracket force into the body; a loose shield that lifts off and knocks | `body.rs` |
@@ -84,6 +86,8 @@ The first version sounded too high-pitched and dry. Causes: block noise reached 
 ## Limits
 
 - Not derived but chosen: strength of the turbulence and jet noise, modes and radiating areas of the block, forces of chain, gears and belt, scatter between cycles. They have plausible sizes and were set by comparing spectra; the levels of the block are the least certain part.
+- Sound from the engine bay is calculated only for the 40 ms of the bay's own response: listeners beyond about 14 m get nothing of the block, nearer ones lose echoes. Only the starter's sound is calculated in full (`listen.rs`), so that the running engine's loops stay as they are.
+- The starter's ways to the listener (`place.starter.gain`, `cabin_gain`, `body_gain`) are set, not derived: about as loud as the idle or a little louder, in the seat and beside the car.
 - One dimension: no bends, no cross modes (above about 4 kHz in the stack), no vibrating pipe walls, no turbocharger. Species mix only along the pipe.
 - After-fire: self-ignition slowed to 2 % of the rate for undiluted mixture, otherwise everything burns at the valve and nothing cracks.
 - Rooms are boxes and flat fronts; modes and radiating areas of the sheet metal, the share of force that reaches it (15 %) and the looseness of the shield are chosen. Air cleaner of the check engine missing.
@@ -91,7 +95,7 @@ The first version sounded too high-pitched and dry. Causes: block noise reached 
 
 ## Loops for games
 
-`engine_sim loops` writes three sets: `inside` (driver's seat, two ears), `near` (3.3 m beside the car in the street), `far` (15 m behind it), one ear each. Each set: 12 speeds (850-6800 rpm), off and on the throttle, start-up, stop; 48 kHz. `engine_loops.gd` holds the real level at the listening place and the level of the file, per loop.
+`engine_sim loops` writes three sets: `inside` (driver's seat, two ears), `near` (3.3 m beside the car in the street), `far` (15 m behind it), one ear each. Each set: 12 speeds (850-6800 rpm), off and on the throttle, stop, and a start in pieces (`starter_set.rs`): `crank` (spin-up, then a loop over 5 engine cycles for as long as the key is held), `crank_out` (given up), `catch` (engine, from the first firing to idle) with `release` (the starter letting go); 48 kHz. The three starter files of a place share one scale; what lies below 26 Hz is taken out of them. `engine_loops.gd` holds the real level at the listening place and the level of the file per loop, the loop points of `crank`, and A-weighted levels of cranking and idle (the idle loop weighed at the rate it is played).
 
 Every loop has 3072 samples per engine cycle whatever its speed, so one playback rate (`rpm / 120 x 3072 / 48000`) turns all of them together with the crank. Each is turned to the crank angle that fits its neighbours best, otherwise they partly cancel while blended (up to 7 dB; now 2). Pipes are at normal driving temperature: after a long run at full throttle they are hotter and sound up to 10 dB brighter.
 

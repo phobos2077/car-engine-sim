@@ -13,6 +13,8 @@ pub mod noise;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 pub mod sim;
+pub mod starter;
+pub mod starter_set;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;
 #[cfg(target_arch = "wasm32")]

@@ -5,6 +5,7 @@ use crate::gas::*;
 use crate::json::Json;
 use crate::mech::*;
 use crate::noise::{Rng, Turb};
+use crate::starter::{Starter, FORCES};
 use std::f64::consts::{PI, TAU};
 
 const CYCLE: f64 = 4.0 * PI;
@@ -191,9 +192,13 @@ pub struct Vehicle {
 pub struct Structure {
     banks: Vec<Bank>,
     pub body: Body,
+    /// starter motor with its gear and the bell housing; what of it goes into floor and firewall
+    case: Bank,
+    tunnel: Bank,
 }
 impl Structure {
-    /// `f`: per cylinder gas force and slap, two valves per cylinder, timing 2, blower, starter 2, torque, heave, gas on the pipe.
+    /// `f`: per cylinder gas force and slap, two valves per cylinder, timing 2, blower, starter 2, torque, heave, gas on the pipe,
+    /// the starter's own forces.
     /// Writes the channels from `combustion` on (spark and belt are left alone).
     #[inline]
     pub fn step(&mut self, f: &[f64], ch: &mut [f64]) {
@@ -209,6 +214,14 @@ impl Structure {
         }
         let o = self.body.step(f[i], f[i + 1], f[i + 2]);
         ch[8..11].copy_from_slice(&o);
+        for (k, &x) in f[i + 3..i + 3 + FORCES].iter().enumerate() {
+            if x != 0.0 {
+                self.case.push(k, x);
+                self.tunnel.push(k, x);
+            }
+        }
+        ch[11] = self.case.step();
+        ch[12] = self.tunnel.step();
     }
 }
 
@@ -269,9 +282,12 @@ pub struct Engine {
     noz: Nozzle,
     rng: Rng,
     // starter
-    starter_t: f64,
-    starter_n: f64,
+    pub starter: Starter,
     starter_on: f64,
+    /// its forces, mean over the output step
+    starter_f: [f64; FORCES],
+    /// how much more each cylinder leaks while it is cranked: tired valves and rings show at 200 rpm
+    leak: Vec<f64>,
     // sound
     /// metal parts; taken out by the live view, which calculates them on another thread from `forces`
     pub structure: Option<Structure>,
@@ -296,7 +312,6 @@ pub struct Engine {
     pub max_cfl: f64,
     // accounting for the balance test
     pub sum: Balance,
-    turn: Turb,
 }
 
 #[derive(Default, Clone, Copy, Debug)]
@@ -469,6 +484,19 @@ impl Engine {
         let inputs = [n, n, 2 * n, 2, 1, 2];
         let banks = inputs.iter().map(|&k| Bank::new(&set, k, dt, &mut mr)).collect();
 
+        // the starter's own metal (own random numbers: the engine's parts stay as they are)
+        let mut sr = Rng::new(ms + 1000);
+        let gain = c.f_or("starter.loudness", 1.0);
+        // gear and motor housing; bell housing
+        let mut case = ModeSet::plate(12, 550.0, 2400.0, (0.015, 0.04), 2.5, 0.020 * gain, &mut sr);
+        case.extend(ModeSet::plate(18, 1900.0, 7500.0, (0.02, 0.05), 0.9, 0.010 * gain, &mut sr));
+        case.extend(ModeSet::plate(10, 230.0, 1100.0, (0.03, 0.06), 9.0, 0.06 * gain, &mut sr));
+        let case = Bank::new(&ModeSet { modes: case }, FORCES, dt, &mut sr);
+        // floor, tunnel and firewall, shaken through engine and gearbox mounts
+        let share = c.f_or("starter.body_share", 1.0);
+        let tunnel = ModeSet { modes: ModeSet::plate(40, 90.0, 2600.0, (0.04, 0.09), 14.0, 0.06 * share, &mut sr) };
+        let tunnel = Bank::new(&tunnel, FORCES, dt, &mut sr);
+
         let mut turb = vec![];
         for (net, k, cnt) in (0..spec_i.len()).map(|k| (0, k, intake.pipes[k].n)).chain((0..spec_e.len()).map(|k| (1, k, exhaust.pipes[k].n))) {
             // bends and joints: one turbulent station every 0.35 m
@@ -485,6 +513,7 @@ impl Engine {
         ch_names.extend(MECH.iter().map(|s| s.to_string()));
         ch_names.push("belt".into());
         ch_names.extend(BODY.iter().map(|s| s.to_string()));
+        ch_names.extend(["starter_case".to_string(), "starter_body".to_string()]);
         let bends = (0..ends_e.len()).filter(|&k| matches!(ends_e[k][1], End::Open(_))).collect();
         // pistons are never equally heavy
         let odd_mass = (0..n).map(|_| 0.3 * c.f_or("tolerance", 0.05) * mr.gauss()).collect();
@@ -505,10 +534,11 @@ impl Engine {
             advance: { let a = c.nums("spark.advance"); [a[0], a[1], a[2], a[3]] },
             burn_deg: c.f("spark.burn_deg"), afr, ccv: c.f_or("spark.variation", 1.0), lean: c.f_or("spark.thin_misfire", 0.4), film: 0.0,
             adiabatic: c.f_or("adiabatic", 0.0) > 0.0, blowby: c.f_or("blowby_area", 0.6e-6), amb, noz: Nozzle::new(1.33), rng,
-            starter_t: c.f_or("starter.torque", 420.0), starter_n: c.f_or("starter.free_rpm", 330.0), starter_on: 0.0,
-            structure: Some(Structure { banks, body: Body::new(c, dt) }), forces: vec![0.0; 4 * n + 8], shake: [0.0; 2], odd_mass, bends, chain: Turb::new(seed + 77), turb, thr_noise: Turb::new(seed + 78),
+            starter: Starter::new(c, seed + 80), starter_on: 0.0, starter_f: [0.0; FORCES],
+            leak: c.at("starter.leak").map(|v| v.arr().iter().filter_map(|x| x.num()).collect()).unwrap_or_default(),
+            structure: Some(Structure { banks, body: Body::new(c, dt), case, tunnel }), forces: vec![0.0; 4 * n + 8 + FORCES], shake: [0.0; 2], odd_mass, bends, chain: Turb::new(seed + 77), turb, thr_noise: Turb::new(seed + 78),
             k_valve_noise: c.f_or("noise.valve_jet", 0.05), k_pipe_noise: c.f_or("noise.pipe", 0.05), k_thr_noise: c.f_or("noise.throttle", 0.05), k_jet: c.f_or("noise.exit_jet", 2e-5),
-            spark_ring: 0.0, spark_v: 0.0, ch: vec![0.0; nc], ch_names, tick: 0, share: 1.0, max_cfl: 0.0, sum: Balance::default(), turn: Turb::new(seed + 79),
+            spark_ring: 0.0, spark_v: 0.0, ch: vec![0.0; nc], ch_names, tick: 0, share: 1.0, max_cfl: 0.0, sum: Balance::default(),
         };
         for y in &mut e.cyl {
             y.v = y.vc + piston_a * crank_x(y.phi, e.crank_r, e.rod);
@@ -570,7 +600,9 @@ impl Engine {
         let plen = self.plenum.res(cv_i);
         let upper = self.upper.res(cv_i);
         // carburettor: fuel follows the air that enters; a wall film gives fuel back when the manifold empties
-        let fuel = if ctl.fuel { 1.0 / (self.afr + 1.0) } else { 0.0 };
+        // the choke: a richer mixture while the starter turns, or a slow crank waits long for its first firing
+        let choke = if self.starter_on > 0.0 { 1.6 } else { 1.0 };
+        let fuel = if ctl.fuel { choke / (self.afr + 1.0) } else { 0.0 };
         let u = ctl.throttle.clamp(0.0, 1.0);
         // idle mixture screws, plus the dashpot that catches falling revs
         let sag = if ctl.dyno.is_none() { 3.0 * (0.88 - self.rpm() / self.idle_rpm).clamp(0.0, 0.4) } else { 0.0 };
@@ -774,7 +806,8 @@ impl Engine {
             y.air = (y.air + d.2 * dt).max(0.0);
             y.fuel = (y.fuel + d.3 * dt).max(0.0);
             // blow-by past the rings
-            let mb = self.noz.flow(self.blowby, y.p, y.t, P0, 350.0) * dt;
+            let leak = if self.starter_on > 0.0 { self.leak.get(i).copied().unwrap_or(1.0) } else { 1.0 };
+            let mb = self.noz.flow(self.blowby * leak, y.p, y.t, P0, 350.0) * dt;
             if mb > 0.0 {
                 let k = mb / y.m;
                 self.sum.m_out += mb;
@@ -936,7 +969,6 @@ impl Engine {
         let j = self.inertia;
         let mut t_net = tq + t_blow - fr;
         self.torque = tq + t_blow - fr;
-        let mut j_eff = j;
         let mut load = ctl.brake * (self.omega / 5.0).tanh();
         if let Some(target) = ctl.dyno {
             let e = self.omega - target * TAU / 60.0;
@@ -955,18 +987,18 @@ impl Engine {
             let f = self.car.roll * self.car.mass * 9.81 * (self.car.speed * 4.0).tanh() + self.car.drag * self.car.speed * self.car.speed;
             self.car.speed = (self.car.speed - f / self.car.mass * dt).max(0.0);
         }
+        let s = self.starter.step(dt, ctl.starter, self.revs, self.omega);
+        t_net += s.torque;
+        for (a, &b) in self.starter_f.iter_mut().zip(&s.force) {
+            *a += self.share * b;
+        }
         if ctl.starter {
-            self.starter_on = (self.starter_on + dt / 0.03).min(1.0);
-            let t = self.starter_t * (1.0 - rpm / self.starter_n);
-            if t > 0.0 {
-                t_net += t * self.starter_on;
-                j_eff += 0.10;
-            }
+            self.starter_on = 1.0;
         } else {
             self.starter_on = (self.starter_on - dt / 0.12).max(0.0);
         }
         self.brake_torque = load;
-        self.omega = (self.omega + (t_net - load) / j_eff * dt).max(0.0);
+        self.omega = (self.omega + (t_net - load) / j * dt).max(0.0);
         if self.omega * 60.0 / TAU > self.limiter {
             self.cut = true;
         } else if self.omega * 60.0 / TAU < self.limiter - 180.0 {
@@ -1029,17 +1061,12 @@ impl Engine {
         } else {
             belt = 0.0;
         }
-        if self.starter_on > 0.0 {
-            let teeth = 168.0;
-            let t = self.starter_t * (1.0 - rpm / self.starter_n).max(0.0) * self.starter_on;
-            let fr = t / 0.18;
-            let x = teeth * th;
-            // meshing impacts: sharper than a sine, harder with load
-            let mesh = (x.sin() * 3.0).tanh() + 0.5 * (2.0 * x + 0.6).sin();
-            let n = self.turn.get(2500.0, dt);
-            self.forces[m + 3] = fr * 0.09 * mesh * (1.0 + 0.25 * n);
-            self.forces[m + 4] = fr * 0.05 * (teeth / 9.0 * th * 2.0).sin() + 25.0 * n * self.starter_on;
-        }
+        // starter: its teeth also shake the block; housing, bell housing and body are their own parts
+        let [teeth, gear, rotor, knock] = self.starter_f;
+        self.starter_f = [0.0; FORCES];
+        self.forces[m + 3] = teeth;
+        self.forces[m + 4] = gear + knock;
+        self.forces[m + 8..].copy_from_slice(&[teeth, gear, rotor, knock]);
         let _ = ctl;
         // spark: decaying ring of the discharge path
         self.spark_ring += self.spark_v * 0.6;
@@ -1052,7 +1079,7 @@ impl Engine {
             let (rho, u, p) = self.exhaust.cell(k, 4);
             self.exhaust.end_area(k, false) * (p - P0 + rho * u * u) * std::f64::consts::SQRT_2
         }).sum();
-        self.forces[m + 5..].copy_from_slice(&[self.shake[0], self.shake[1], gas]);
+        self.forces[m + 5..m + 8].copy_from_slice(&[self.shake[0], self.shake[1], gas]);
         self.shake = [0.0; 2];
         if let Some(s) = &mut self.structure {
             s.step(&self.forces, &mut self.ch[c..]);

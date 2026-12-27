@@ -21,7 +21,7 @@ There is also a [version that runs entirely in the browser](https://phobos2077.g
 ```
 engine_sim render pull --place street --out pull   # WAV files: mix and single sources
 engine_sim demo                                    # all scenarios and a page to listen, in out/listen
-engine_sim loops --out my_game/audio               # seamless loops at 12 speeds, on and off throttle, for games
+engine_sim loops --out my_game/audio               # loops at 12 speeds on and off throttle, starter, catch, stop, for games
 engine_sim help                                    # everything else
 ```
 
