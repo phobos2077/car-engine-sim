@@ -1,5 +1,6 @@
 pub mod body;
 pub mod dsp;
+pub mod ear;
 pub mod engine;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod files;

@@ -12,6 +12,13 @@ Controls: Start button, throttle slider or W, brake S, gears, time from real to 
 
 There is also a [version that runs entirely in the browser](https://phobos2077.github.io/car-engine-sim/) (WebAssembly). It uses a coarser calculation by default, with less treble above 1.5 kHz.
 
+## Engines
+
+Choose one in the list of engines on the page:
+- **Raw fastback** (default): 6.5 l V8 with a pipe for each bank and no silencer, a lumpy idle.
+- Rusty fastback: the same engine with both banks blowing into one stack; even and tame.
+- Check engine: stock 7 l V8 with silencers, for comparison with recordings.
+
 ## Your own engine
 
 `engine_sim export` writes the built-in engines and scenarios as JSON files into the folders `engines` and `scenarios`. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.

@@ -330,8 +330,8 @@ impl Cabin {
 fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -> Vec<f32> {
     let base = n.strip_suffix("_jet").unwrap_or(n);
     let key = if eng.at(&format!("place.{base}")).is_some() { base } else if n == "belt" || n == "blower_gear" { "blower" } else { "block" };
-    // the starter's way into the cabin is set on its own: how much gets through firewall and mounts is not derived
-    let gain = eng.f_or(&format!("place.{key}.gain"), 1.0) * if key == "starter" && cabin.is_some() { eng.f_or("place.starter.cabin_gain", 1.0) } else { 1.0 };
+    // some ways into the cabin are set on their own: the starter's through firewall and mounts, a pipe under the floor
+    let gain = eng.f_or(&format!("place.{key}.gain"), 1.0) * if cabin.is_some() { eng.f_or(&format!("place.{key}.cabin_gain"), 1.0) } else { 1.0 };
     let s = Src {
         pos: vec3(eng, &format!("place.{key}.pos")),
         axis: eng.at(&format!("place.{key}.axis")).map(|_| vec3(eng, &format!("place.{key}.axis"))),
@@ -365,7 +365,15 @@ fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -
         _ => {
             let bay = eng.f_or(&format!("place.{key}.bay"), f64::from(key == "block" || key == "starter" || n == "belt")) > 0.0;
             if !bay {
-                return send(s, gain);
+                h = send(s, gain);
+                // a pipe under the car is also heard through floor and tunnel (a jet at its mouth is not)
+                let through = eng.f_or(&format!("place.{key}.floor"), 0.0);
+                if let (Some(c), true) = (cabin, through > 0.0 && !n.ends_with("_jet")) {
+                    let mut o = c.floor.clone();
+                    low_pass(&mut o, 900.0);
+                    add(&mut h, &o, through, 0);
+                }
+                return h;
             }
             // engine bay: sound leaves below, through the gaps of the hood and through the firewall
             let [a, b] = BAY;

@@ -8,7 +8,7 @@
 use crate::dsp;
 use crate::json::Json;
 use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
-use crate::loops::SETS;
+use crate::loops::{for_the_ear, spl, SETS};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -164,7 +164,9 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
     }).collect()).collect();
     let given: Vec<Vec<Vec<f32>>> = hear(given_up, eng).iter().map(|x| piece(x, OFF - 0.004, 1.15, 0.004, 0.3)).collect();
     let release: Vec<Vec<Vec<f32>>> = hear(&only(caught, |n| n.starts_with("starter")), eng).iter().map(|x| piece(x, from, 1.3, 0.004, 0.3)).collect();
-    let catch: Vec<Vec<Vec<f32>>> = hear(&only(caught, |n| !n.starts_with("starter")), eng).iter().map(|x| piece(x, from, 3.8, 0.004, 0.4)).collect();
+    let truth = hear(&only(caught, |n| !n.starts_with("starter")), eng);
+    let true_level: Vec<f64> = truth.iter().map(|x| spl(&piece(&piece(x, from, 3.8, 0.004, 0.4), 2.3, 1.0, 0.0, 0.0))).collect();
+    let catch: Vec<Vec<Vec<f32>>> = truth.into_iter().enumerate().map(|(k, x)| piece(&for_the_ear(eng, k, x), from, 3.8, 0.004, 0.4)).collect();
 
     let mut table = Table { crank: vec![], catch: vec![], begin: i0, end: i0 + n, rpm };
     for (i, set) in SETS.iter().enumerate() {
@@ -179,7 +181,7 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
         write_wav(out, &format!("{set}_catch"), &catch[i], g)?;
         let tail = piece(&catch[i], 2.3, 1.0, 0.0, 0.0);
         let r = (tail.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / tail.len() as f64).sqrt().max(1e-9);
-        table.catch.push((20.0 * (r / 2e-5).log10(), 20.0 * (r * g as f64).log10()));
+        table.catch.push((true_level[i], 20.0 * (r * g as f64).log10()));
     }
     Ok(table)
 }

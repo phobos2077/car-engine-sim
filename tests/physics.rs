@@ -454,3 +454,53 @@ fn live_engine_answers_the_driver() {
     assert!(top(5.2, 5.5) > 600.0, "the changed engine runs on");
     assert!(p.peak < 150.0, "no bang from the pedal");
 }
+
+/// How alike an engine cycle and the next one are in the bass (1 = the same).
+fn likeness(x: &[f32], rpm: f64) -> f64 {
+    let mut low = [0.0f64; 2];
+    let y: Vec<f64> = x.iter().map(|&v| { low[0] += 0.02 * (v as f64 - low[0]); low[1] += 0.02 * (low[0] - low[1]); low[1] }).collect();
+    let n = (120.0 / rpm * 48e3) as usize;
+    let c: Vec<f64> = (0..y.len() / n - 2).map(|k| {
+        let a = &y[k * n..(k + 1) * n];
+        (n - n / 25..n + n / 25).map(|l| {
+            let b = &y[k * n + l..k * n + l + n];
+            a.iter().zip(b).map(|(p, q)| p * q).sum::<f64>() / (a.iter().map(|p| p * p).sum::<f64>() * b.iter().map(|p| p * p).sum::<f64>()).sqrt()
+        }).fold(-1.0, f64::max)
+    }).collect();
+    c.iter().sum::<f64>() / c.len() as f64
+}
+
+/// The raw engine idles unevenly, each bank for itself, and no firing leaves the pipe as a click.
+#[test]
+fn raw_engine_idles_like_a_big_cam_v8() {
+    let (raw, tame) = std::thread::scope(|s| {
+        let job = |n: &'static str| s.spawn(move || steady(&engine(n, &[]), 850.0, 0.0, 2.5, Grid::default()));
+        let (a, b) = (job("fastback_raw"), job("fastback"));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let ch = |t: &Take, n: &str| t.ch[t.names.iter().position(|x| x == n).unwrap()][9600..].to_vec();
+    let (a, b) = (ch(&raw, "stack"), ch(&tame, "stack"));
+    let (la, lb) = (likeness(&a, 850.0), likeness(&b, 850.0));
+    // steepest step from one sample to the next against the peak
+    let step = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max) / dsp::peak(x);
+    println!("one cycle and the next: raw {la:.2}, tame {lb:.2}; stack {:.0} dB louder; steepest step {:.2}", 20.0 * (dsp::rms(&a) / dsp::rms(&b)).log10(), step(&a));
+    assert!(la < 0.92 && lb > 0.97, "uneven against even");
+    assert!(dsp::rms(&a) > 1.5 * dsp::rms(&b), "every firing has more to blow out");
+    assert!(step(&a) < 0.4, "no clicks");
+}
+
+/// The ear's correction: a tone keeps its loudness, bass is lifted against it, directions stay.
+#[test]
+fn quiet_playback_keeps_the_loudness() {
+    use engine_sim::ear::{heard, level};
+    // ISO 226:2003 by definition: phon = dB at 1 kHz
+    assert!((level(17, 40.0) - 40.0).abs() < 0.3 && (level(17, 80.0) - 80.0).abs() < 0.3);
+    let tone = |f: f64, db: f64, g: f64| -> Vec<f32> { (0..48_000).map(|i| (g * 2e-5 * 2f64.sqrt() * 10f64.powf(db / 20.0) * (2.0 * PI * f * i as f64 / 48e3).sin()) as f32).collect() };
+    let mid = |x: &[f32]| 20.0 * (dsp::rms(&x[12_000..36_000]) / 2e-5).log10();
+    let y = heard(&[tone(1000.0, 100.0, 1.0), tone(1000.0, 100.0, 0.5)], 80.0, 0.6);
+    let z = heard(&[tone(63.0, 100.0, 1.0)], 60.0, 0.6);
+    println!("1 kHz at 100 dB plays at {:.1}, other ear {:.1} below; 63 Hz at 100 dB for 60 phon at {:.1}", mid(&y[0]), mid(&y[0]) - mid(&y[1]), mid(&z[0]));
+    assert!((mid(&y[0]) - 80.0).abs() < 1.5);
+    assert!((mid(&y[0]) - mid(&y[1]) - 6.02).abs() < 0.05);
+    assert!((mid(&z[0]) - level(5, 60.0)).abs() < 2.5, "63 Hz needs more than 1 kHz");
+}

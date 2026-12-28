@@ -273,6 +273,10 @@ pub struct Engine {
     burn_deg: f64,
     afr: f64,
     ccv: f64,
+    /// scatter of how much of a diluted charge burns
+    partial: f64,
+    k_spark: f64,
+    scatter: Vec<Scatter>,
     /// how much less exhaust gas a thin charge tolerates before it misses, per bar below 0.4
     lean: f64,
     film: f64,
@@ -343,6 +347,42 @@ fn smooth(x: f64) -> f64 {
 /// 0 -> 1 -> 0 window over an angle span with ramps.
 fn window(x: f64, a: f64, b: f64, ramp: f64) -> f64 {
     smooth((x - a) / ramp) * smooth((b - x) / ramp)
+}
+
+/// Bends and joints: what lies above their first cross mode leaves as a short dense run of echoes instead of one front.
+struct Scatter {
+    on: bool,
+    low: [f64; 2],
+    ring: Vec<f64>,
+    at: usize,
+    taps: Vec<(usize, f64)>,
+}
+impl Scatter {
+    /// `secs`: time in which the echoes die away; 0 = a smooth straight pipe.
+    fn new(secs: f64, seed: u64, dt: f64) -> Scatter {
+        let mut r = Rng::new(seed);
+        let n = ((5.0 * secs / dt) as usize).max(1);
+        const TAPS: usize = 220;
+        let mut taps: Vec<(usize, f64)> = (0..TAPS)
+            .map(|i| {
+                let t = (i as f64 + r.uni()) / TAPS as f64 * 5.0 * secs;
+                ((t / dt) as usize % n, if secs > 0.0 { (-t / secs).exp() * r.gauss() } else { 0.0 })
+            })
+            .collect();
+        let e = taps.iter().map(|t| t.1 * t.1).sum::<f64>().sqrt().max(1e-9);
+        taps.iter_mut().for_each(|t| t.1 *= 0.8 / e);
+        Scatter { on: secs > 0.0, low: [0.0; 2], ring: vec![0.0; n], at: 0, taps }
+    }
+    #[inline]
+    fn step(&mut self, x: f64, f: f64, dt: f64) -> f64 {
+        let k = 1.0 - (-TAU * f * dt).exp();
+        self.low[0] += k * (x - self.low[0]);
+        self.low[1] += k * (self.low[0] - self.low[1]);
+        let n = self.ring.len();
+        self.at = (self.at + 1) % n;
+        self.ring[self.at] = x - self.low[1];
+        self.low[1] + self.taps.iter().map(|&(d, g)| g * self.ring[(self.at + n - d) % n]).sum::<f64>()
+    }
 }
 
 impl Engine {
@@ -518,6 +558,7 @@ impl Engine {
         // pistons are never equally heavy
         let odd_mass = (0..n).map(|_| 0.3 * c.f_or("tolerance", 0.05) * mr.gauss()).collect();
         let nc = ch_names.len();
+        let n_out = outlets.len();
         let (up, pl) = (c.f("intake.upper_volume"), c.f("intake.plenum_volume"));
         let fx = |k: usize| vec![[Flux::default(); 2]; k];
         let mut e = Engine {
@@ -530,9 +571,10 @@ impl Engine {
             torque: 0.0, brake_torque: 0.0, dyno_i: 0.0,
             car: Vehicle { mass: c.f_or("car.mass", 1600.0), radius: c.f_or("car.wheel_radius", 0.36), drag: c.f_or("car.drag", 0.55), roll: c.f_or("car.roll", 0.018), speed: 0.0, clutch: c.f_or("car.clutch", 900.0) },
             throttle_a: PI / 4.0 * c.f("intake.throat_d").powi(2) * c.f_or("intake.throttle_cd", 0.8), idle_a: c.f("intake.idle_area"),
-            idle_rpm: c.f("idle_rpm"), idle_trim: 1.0, governor: 0.15, limiter: c.f("limiter_rpm"), cut: false,
+            idle_rpm: c.f("idle_rpm"), idle_trim: 1.0, governor: c.f_or("idle_governor", 0.15), limiter: c.f("limiter_rpm"), cut: false,
             advance: { let a = c.nums("spark.advance"); [a[0], a[1], a[2], a[3]] },
-            burn_deg: c.f("spark.burn_deg"), afr, ccv: c.f_or("spark.variation", 1.0), lean: c.f_or("spark.thin_misfire", 0.4), film: 0.0,
+            burn_deg: c.f("spark.burn_deg"), afr, ccv: c.f_or("spark.variation", 1.0), partial: c.f_or("spark.partial", 0.0), k_spark: c.f_or("noise.spark", 0.4),
+            scatter: (0..n_out).map(|k| Scatter::new(c.f_or("exhaust.scatter", 0.0), ms + 300 + k as u64, dt)).collect(), lean: c.f_or("spark.thin_misfire", 0.4), film: 0.0,
             adiabatic: c.f_or("adiabatic", 0.0) > 0.0, blowby: c.f_or("blowby_area", 0.6e-6), amb, noz: Nozzle::new(1.33), rng,
             starter: Starter::new(c, seed + 80), starter_on: 0.0, starter_f: [0.0; FORCES],
             leak: c.at("starter.leak").map(|v| v.arr().iter().filter_map(|x| x.num()).collect()).unwrap_or_default(),
@@ -855,7 +897,9 @@ impl Engine {
                     let vary = (1.0 + v * (0.055 + 0.40 * res * res.sqrt()) * self.rng.gauss()).clamp(0.55, 2.4);
                     y.burn_len = (self.burn_deg * (rpm.max(300.0) / 3000.0).powf(0.18) * slow_res * rich * y.tol_burn * vary).to_radians().min(3.2);
                     y.burn_at = at - CYCLE;
-                    y.burn_fuel = (y.fuel * y.tol_mix).min(y.air / AFR) * (0.97 + 0.02 * v * self.rng.gauss()).min(1.0);
+                    // a diluted charge is stirred unevenly: the flame goes out before it has crossed the chamber
+                    let part = if self.partial > 0.0 { (1.0 - self.partial * (res / 0.2).min(1.6).powi(2) * self.rng.gauss().abs()).max(0.12) } else { 1.0 };
+                    y.burn_fuel = (y.fuel * y.tol_mix).min(y.air / AFR) * (0.97 + 0.02 * v * self.rng.gauss()).min(1.0) * part;
                     y.burnt = 0.0;
                     y.burning = true;
                 } else {
@@ -1015,10 +1059,14 @@ impl Engine {
         let dt = self.dt;
         let k4 = RHO0 / (4.0 * PI);
         let mut c = 0;
-        for o in &mut self.outlets {
+        for (o, sc) in self.outlets.iter_mut().zip(&mut self.scatter) {
             // monopole: rate of change of the volume flow that displaces the outside air
             let q = o.open.q;
             self.ch[c] = k4 * (q - o.q0) / dt;
+            if o.net == 1 && sc.on {
+                let cs = (1.33 * R * o.open.t.max(300.0)).sqrt();
+                self.ch[c] = sc.step(self.ch[c], 0.35 * cs / (o.area * 4.0 / PI).sqrt(), dt);
+            }
             o.q0 = q;
             // mixing noise of the jet: acoustic power K 1/2 rho U^3 A M^3, spectrum around St = 0.2
             let u = o.open.u;
@@ -1071,7 +1119,7 @@ impl Engine {
         // spark: decaying ring of the discharge path
         self.spark_ring += self.spark_v * 0.6;
         self.spark_v = 0.0;
-        self.ch[c + 6] = self.spark_ring * 0.4 * self.rng.white();
+        self.ch[c + 6] = self.spark_ring * self.k_spark * self.rng.white();
         self.spark_ring *= (-dt / 4e-5).exp();
         self.ch[c + 7] = belt;
         // gas turning a corner pushes on the pipe

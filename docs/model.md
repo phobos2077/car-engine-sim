@@ -23,6 +23,8 @@ Time step 1/192000 s (halved when the Courant number passes 0.85), cells of 11 m
 | Irregularity | burn time and amount vary per cycle, more with much residual gas; misfire above a residual limit that falls with manifold pressure; fixed differences between cylinders | `engine.rs` |
 | After-fire | unburnt mixture in the exhaust ignites by itself (Arrhenius), from a glowing spot or from a flame that travels | `gas.rs` |
 | Roots blower | six pockets with volume, inlet and outlet ports and leakage; the whine at the intake is their back-flow | `engine.rs` |
+| Uneven burning | `spark.partial`: in a diluted charge (much residual gas) the flame goes out early by a random amount: burnt share 1 - partial x (residual / 0.2)^2 x abs(gauss) | `engine.rs` |
+| Bends and joints | `exhaust.scatter`: above 0.35 c / D (below the first cross mode) a front leaves the mouth as 220 random echoes dying away in that time, with 64 % of its energy | `engine.rs` |
 | Crank | gas torque, friction (rising with speed), blower torque, flywheel; car mass, gears and clutch; idle air trim; choke while cranking | `engine.rs` |
 | Starter | solenoid plunger; series motor; reduction gear; one-way clutch (spring that only pushes); pinion on the ring gear: stiff teeth with play, one or two pairs, faces off by errors that grow with load, worn places on the ring. Motor, pinion and crank move by these forces; some cylinders leak more at cranking speed | `starter.rs` |
 | Starter's metal | 40 modes of motor, gear and bell housing; 40 of floor, tunnel and firewall; the teeth also drive the block | `engine.rs` |
@@ -92,6 +94,22 @@ The first version sounded too high-pitched and dry. Causes: block noise reached 
 - After-fire: self-ignition slowed to 2 % of the rate for undiluted mixture, otherwise everything burns at the valve and nothing cracks.
 - Rooms are boxes and flat fronts; modes and radiating areas of the sheet metal, the share of force that reaches it (15 %) and the looseness of the shield are chosen. Air cleaner of the check engine missing.
 - The same cabin and engine bay (the fastback's) are used for every engine.
+
+## The raw engine against a recording
+
+`fastback_raw` came from the question why the first engine sounded nothing like a real one. Against the 1967 big-block at idle (25-400 Hz unless named):
+
+| | Recording | `fastback` | `fastback_raw` |
+|---|---|---|---|
+| Swing between loud and quiet | 11 dB | 3 dB | about 14 dB |
+| Difference from burst to burst | 1.9 dB | 1.1 dB | about 2.4 dB |
+| Treble of a firing (4-9 kHz) lasts | 5.9 ms | below 1 ms | 4 ms |
+
+What it took: a pipe for each bank (both banks into one stack iron out the cross-plane beat), twice the air at idle with the spark at 2 degrees and an exhaust valve that opens earlier (blows about 15 dB stronger), uneven burning, scattering in bends, more noise at the valves. Set by comparing: `spark.partial`, `exhaust.scatter`, `noise`, `idle_area`.
+
+In the driver's seat a pipe is also heard through floor and tunnel (`place.<mouth>.floor`), otherwise everything comes in at the window beside the driver and the sound leans to the left; `cabin_gain` sets the way through the windows. Both are chosen.
+
+`ear.rs`: a loud engine played quietly loses its bass; `heard` keeps the loudness of every band (ISO 226:2003). Only for the `inside` loops, if the engine has `loops.inside_range`.
 
 ## Loops for games
 

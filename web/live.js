@@ -111,6 +111,6 @@ function tick(t) {
 (async () => {
   try { engines = await link.engines(); } catch { return note('No connection to the simulator.'); }
   $('grid').replaceChildren(...[['Fine', { over: 2, dx: .022 }], ['Light', { over: 1, dx: .035 }]].map(([t, g]) => new Option(t, JSON.stringify(g)))); $('grid').selectedIndex = inBrowser ? 1 : 0; $('more').hidden = inBrowser;
-  $('engine').replaceChildren(...engines.map(e => new Option(e.data.title, e.name))); $('engine').value = 'fastback'; file = engines.find(e => e.name === 'fastback').data;
+  $('engine').replaceChildren(...engines.map(e => new Option(e.data.title, e.name))); file = engines[0].data; $('engine').value = engines[0].name;
   panel.data(file, changed, apply); press('speeds', 1); press('kinds', 0); legend(); scene.look('exhaust'); requestAnimationFrame(tick); begin();
 })();

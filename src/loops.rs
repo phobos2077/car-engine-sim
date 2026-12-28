@@ -1,5 +1,6 @@
 //! Material for the game: seamless loops over engine speed and load heard from three places, start-up, stop, level table.
 use crate::dsp;
+use crate::ear;
 use crate::starter_set;
 use crate::json::Json;
 use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
@@ -66,6 +67,17 @@ fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
     }).collect()
 }
 
+/// The driver's seat as the ear hears it at the true level, if the engine asks for it (`loops.inside_range`).
+pub fn for_the_ear(e: &Json, set: usize, x: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    let range = e.f_or("loops.inside_range", 0.0);
+    if set == 0 && range > 0.0 { ear::heard(&x, e.f_or("loops.inside_target", 78.0), range) } else { x }
+}
+
+/// dB SPL, rms over all ears.
+pub fn spl(x: &[Vec<f32>]) -> f64 {
+    20.0 * ((x.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / x.len() as f64).sqrt().max(1e-9) / 2e-5).log10()
+}
+
 /// Writes one sound; returns (level at the listener in dB SPL, level of the file in dBFS), both rms over all ears.
 fn save(out: &Path, name: &str, x: &[Vec<f32>]) -> Result<(f64, f64), String> {
     let g = 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max);
@@ -100,15 +112,17 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
                     let (from, to) = (1.2, 3.6);
                     let t = run(eng, sc, Grid::default(), 1, &|_| {})?;
                     println!("{n}: rpm every 0.1 s {:?}", t.tele.iter().step_by(100).map(|x| x.rpm.round()).collect::<Vec<_>>());
-                    hear(&t, eng).iter().zip(SETS).map(|(x, set)| {
-                        let x: Vec<Vec<f32>> = x.iter().map(|c| {
+                    hear(&t, eng).into_iter().enumerate().map(|(k, x)| {
+                        let set = SETS[k];
+                        let cut = |x: &[Vec<f32>]| -> Vec<Vec<f32>> { x.iter().map(|c| {
                             let mut c = c[(from * 48e3) as usize..(to * 48e3) as usize].to_vec();
                             let (n, f) = (c.len(), 24_000);
                             for i in 0..f { c[n - 1 - i] *= i as f32 / f as f32; }
                             for i in 0..96 { c[i] *= i as f32 / 96.0; }
                             c
-                        }).collect();
-                        save(out, &format!("{set}_{n}"), &x)
+                        }).collect() };
+                        let level = spl(&cut(&x));
+                        Ok((level, save(out, &format!("{set}_{n}"), &cut(&for_the_ear(eng, k, x)))?.1))
                     }).collect()
                 };
                 match one() {
@@ -125,13 +139,16 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     loops.sort_by_key(|x| x.0);
     let mut rows = rows.into_inner().unwrap();
     rows.retain(|x: &(usize, Vec<_>)| !x.1.is_empty());
-    let mut loops: Vec<_> = loops.into_iter().map(|x| x.1).collect();
+    let (mut loops, truth): (Vec<_>, Vec<_>) = loops.into_iter().map(|x| x.1).unzip();
     in_step(&mut loops);
-    let idle: Vec<(f64, f64)> = loops[0].iter().map(|x| starter_set::a_weighted(x, 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max), RPMS[0] / 120.0 * PER_CYCLE as f64)).collect();
+    let idle: Vec<(f64, f64)> = loops[0].iter().zip(&truth[0]).map(|(x, t)| {
+        let a = |x: &[Vec<f32>]| starter_set::a_weighted(x, 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max), RPMS[0] / 120.0 * PER_CYCLE as f64);
+        (a(t).0, a(x).1)
+    }).collect();
     let starter = starter_set::write(eng, out)?;
     for (i, l) in loops.iter().enumerate() {
         let name = format!("{:04}_{}", RPMS[i / LOADS.len()] as u32, LOADS[i % LOADS.len()].0);
-        rows.push((i, l.iter().zip(SETS).map(|(x, set)| save(out, &format!("{set}_{name}"), x)).collect::<Result<_, _>>()?));
+        rows.push((i, l.iter().zip(SETS).zip(&truth[i]).map(|((x, set), t)| Ok((spl(t), save(out, &format!("{set}_{name}"), x)?.1))).collect::<Result<_, String>>()?));
     }
     rows.sort_by_key(|x| x.0);
     let list = |k: usize, set: usize, i0: usize| -> String {
@@ -198,10 +215,13 @@ fn in_step(loops: &mut [Vec<Vec<Vec<f32>>>]) {
     }
 }
 
-fn one_loop(e: &Json, i: usize) -> Result<Vec<Vec<Vec<f32>>>, String> {
+/// Per set the loop for each ear, and the same without the ear's correction.
+type Pair = (Vec<Vec<Vec<f32>>>, Vec<Vec<Vec<f32>>>);
+fn one_loop(e: &Json, i: usize) -> Result<Pair, String> {
     let (rpm, (_, thr)) = (RPMS[i / LOADS.len()], LOADS[i % LOADS.len()]);
     // long at idle, where the ear follows single beats
-    let secs = (3.0 - (rpm - 850.0) / 3150.0 * 1.8).clamp(1.2, 3.0);
+    let idle = e.f_or("loops.idle_secs", 3.0);
+    let secs = (idle - (rpm - 850.0) / 3150.0 * (idle - 1.2)).clamp(1.2, idle);
     let pulses = 2.0 * e.f_or("intake.blower.ratio", 0.0) * e.f_or("intake.blower.pockets", 0.0);
     let cycles = cycles_for(secs, rpm, pulses) as usize;
     let dur = (cycles as f64 + 3.0) * 120.0 / rpm + 1.5;
@@ -210,5 +230,6 @@ fn one_loop(e: &Json, i: usize) -> Result<Vec<Vec<Vec<f32>>>, String> {
     let t = run(e, &sc, Grid::default(), 1 + i as u64, &|_| {})?;
     // the echoes need a moment to build up
     let from = t.tele.partition_point(|x| x.t < t.tele[0].t + 0.9);
-    Ok(hear(&t, e).iter().map(|x| x.iter().map(|c| cut_loop(c, &t.tele[from..], cycles)).collect()).collect())
+    let cut = |x: &[Vec<f32>]| -> Vec<Vec<f32>> { x.iter().map(|c| cut_loop(c, &t.tele[from..], cycles)).collect() };
+    Ok(hear(&t, e).into_iter().enumerate().map(|(k, x)| { let t = cut(&x); (cut(&for_the_ear(e, k, x)), t) }).unzip())
 }
