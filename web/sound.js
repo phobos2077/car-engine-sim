@@ -33,7 +33,7 @@ registerProcessor('player', Player);`;
 const FULL = { street: 3, cabin: 8, open: 2.5, far: 1.2 };
 
 export class Sound {
-  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = .6; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; }
+  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = 1; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; }
 
   async start() {
     if (this.ctx) return this.ctx.resume();

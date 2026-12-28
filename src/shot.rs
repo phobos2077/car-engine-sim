@@ -38,6 +38,8 @@ pub struct Shot {
     /// when the hammer reaches the primer (s)
     pub lock: f64,
     pub speed: f64,
+    /// it never left the barrel
+    pub stuck: bool,
     /// greatest pressure at the breech (Pa), pressure behind the charge as it leaves
     pub top: f64,
     pub last: f64,
@@ -98,7 +100,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     let (mut heavy, mut gone) = (g.load, false);
     let (mut sx, mut su) = (x[front], 0.0);      // the charge by itself once it is out
     let (mut t, mut next, mut look) = (0.0f64, 0.0f64, 0.0f64);
-    let mut s = Shot { blast: vec![], jet: vec![], leak: vec![], lock: g.lock, speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
+    let mut s = Shot { blast: vec![], jet: vec![], leak: vec![], lock: g.lock, stuck: false, speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
     let mut jet: Vec<(f64, f64, f64)> = vec![];      // time, power (W), speed of the outflow
     let mut leak: Vec<(f64, f64, f64)> = vec![];
     let slot = TAU * a * g.gap_width;
@@ -107,7 +109,11 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     let probe = l + NEAR;
     let mut at = n - 1;
     let end = secs;
+    let mut steps = 0;
     while t < end {
+        // never hang: a flow that cannot go on ends here
+        steps += 1;
+        if steps > 600_000 || !t.is_finite() { break; }
         // time step
         let mut dt: f64 = 2e-6;
         for i in 0..live.min(n) {
@@ -200,7 +206,8 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
         let least = if gone { (4e-4 + 0.5 * (t - s.out - 1e-3)).clamp(4e-4, 2.2e-3) } else { 2.5e-4 };
         let mut i = 1;
         while i < live.min(n) - 1 && n > 60 {
-            if x[i + 1] - x[i] > least || (i < front && x[i] < l) { i += 1; continue; }
+            // (in the barrel only what a leak has all but emptied)
+            if x[i + 1] - x[i] > if i < front && x[i] < l { 2e-5 } else { least } { i += 1; continue; }
             // on the same side of the edge, the thinner one
             let (left, right) = (i > 1 && i != front, i + 1 != front && i + 2 < n);
             let k = if left && (!right || x[i] - x[i - 1] < x[i + 2] - x[i + 1]) { i - 1 } else if right { i } else { i += 1; continue; };
@@ -253,6 +260,13 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
             look += STEP;
         }
     }
+    // too little powder: the charge stays in the barrel
+    if !gone {
+        s.stuck = true;
+        s.out = end;
+        s.last = p[front - 1];
+        s.burnt = z.iter().zip(&m).map(|(z, m)| z * m).sum::<f64>() / g.powder;
+    }
     // before that the hammer falls and nothing flows
     let (a, b) = ((g.lock * RATE).round() as usize, (g.lock / STEP).round() as usize);
     s.blast.splice(0..0, vec![0.0; a]);
@@ -276,7 +290,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
 /// The hammer falls on an empty shell: nothing flows.
 pub fn dry(g: &Gun) -> Shot {
     let n = ((g.lock + 0.004) / STEP) as usize;
-    Shot { blast: vec![0.0; 64], jet: vec![], leak: vec![], lock: g.lock, speed: 0.0, top: P0, last: P0, out: g.lock, burnt: 0.0, breech: vec![P0; n], charge: vec![0.0; n], map: vec![P0 as f32; n * PLACES], edge: vec![0.0; n] }
+    Shot { blast: vec![0.0; 64], jet: vec![], leak: vec![], lock: g.lock, stuck: false, speed: 0.0, top: P0, last: P0, out: g.lock, burnt: 0.0, breech: vec![P0; n], charge: vec![0.0; n], map: vec![P0 as f32; n * PLACES], edge: vec![0.0; n] }
 }
 
 /// Hot gas let into the air (time, W): it needs room, and every change of that is a wave. Pa at 1 m, at `RATE`. The room is not

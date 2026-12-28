@@ -76,7 +76,7 @@ a { color: #ffb27a; }
     <div class="seg" id="speeds" role="group" aria-label="Speed of the picture"></div>
     <button id="listen" class="main">Listen</button><button id="save" title="Saves what Listen plays, with these settings, as a 48 kHz WAV. The volume slider does not count.">Export WAV</button>
     <button id="dry">Without echoes</button>
-    <label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
+    <label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value="1"></label>
     <label class="c">Played <select id="true"><option value="1">as the ear hears it at full loudness</option><option value="0">as a microphone takes it</option></select></label>
     <label class="c" title="Louder than this is cut off, as in a real recording. Lower: louder echoes, more distortion.">Recording clips at <input type="range" id="clip" min="70" max="160" step="1" value="118"> <span id="clipped"></span></label>
     <label class="c" title="Scale to the loudest moment instead: nothing is cut off, every detail stays, but a bang plays fainter."><input type="checkbox" id="norm"> Normalize</label>

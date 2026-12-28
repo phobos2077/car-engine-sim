@@ -402,7 +402,7 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
         let metal = steel::ring(&g, j, &s, &moves.knocks, secs.min(0.8), fired);
         zero = 0.0;
         let (hits, im) = from_point(&p, src, ear, false, secs, 400.0, &mut marks);
-        marks.iter_mut().for_each(|m| m.t += s.out);
+        marks.iter_mut().for_each(|m| m.t += if s.stuck { s.lock } else { s.out });
         let near = dist(src, ear).max(0.15);
         let first = [Hit { turn: turn((ear[2] - src[2]) / near), t: near / C, g: [1.0 / near; 2], long: 0.0, way: near }];
         let shocks = if fired && on("blast") { from_pellets(&p, &g, j, &s, src, ear, &mut marks) } else { vec![] };
@@ -438,7 +438,7 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
         let ints = |x: &[f32]| Json::Arr(x.iter().map(|&v| ((v as f64 / 1e3).round()).into()).collect());
         head.push(("shot", Json::obj(vec![("speed", num(s.speed)), ("top", num(s.top / 1e6)), ("last", num(s.last / 1e6)), ("out", num(s.out)), ("burnt", num(s.burnt)), ("step", shot::STEP.into()), ("places", (shot::PLACES as f64).into()), ("view", shot::VIEW.into()), ("barrel", num(g.barrel)), ("bore", num(g.bore)),
             ("breech", nums(&s.breech.iter().take(steps).map(|p| p / 1e6).collect::<Vec<_>>())), ("charge", nums(&s.charge[..steps.min(s.charge.len())])), ("edge", nums(&s.edge[..steps.min(s.edge.len())])), ("map", ints(&s.map[..(steps * shot::PLACES).min(s.map.len())])),
-            ("drag", num(j.f_or("pellet_drag", 0.0))), ("pellets", num(g.pellets)), ("spread", num(j.f_or("spread_deg", 0.0))), ("fired", (fired as u8 as f64).into()), ("lock", num(s.lock)), ("recoil", num(metal.recoil)), ("tones", nums(&metal.tones.iter().take(6).map(|f| f.round()).collect::<Vec<_>>())),
+            ("drag", num(j.f_or("pellet_drag", 0.0))), ("pellets", num(g.pellets)), ("spread", num(j.f_or("spread_deg", 0.0))), ("fired", (fired as u8 as f64).into()), ("stuck", (s.stuck as u8 as f64).into()), ("lock", num(s.lock)), ("recoil", num(metal.recoil)), ("tones", nums(&metal.tones.iter().take(6).map(|f| f.round()).collect::<Vec<_>>())),
             ("metal", num(peak(&metal.sound.iter().map(|&v| v as f64 / close).collect::<Vec<_>>()))), ("roar", num(peak(&s.jet.iter().map(|&v| v as f64 / near).collect::<Vec<_>>()))), ("look", steel::LOOK.into()), ("bolt", nums(&moves.path)), ("bolt_look", action::LOOK.into()), ("bolt_speed", num(moves.speed)), ("home", num(moves.home)), ("side", num(peak(&side.iter().map(|&v| v as f64 / slit).collect::<Vec<_>>()))), ("beam", nums(&metal.places)),
             ("bent", Json::Arr(metal.bent.iter().map(|&v| ((v as f64 * 1e8).round()).into()).collect()))])));
         // what the page draws as waves: the blast, or the metal when that is all there is

@@ -87,7 +87,7 @@ function weapon(g, put) {
   gl.depthMask(false); for (let i = 0; i < 12; i++) tube(0, -L + i / 12 * L, -L + (i + 1) / 12 * L, wall, steel, .10, .5); gl.depthMask(true);
   if (!s.fired) { tube(0, -L, -L + .012, r * .97, [.72, .58, .30]); return; }
   const at = s.charge[Math.min(k, s.charge.length - 1)];
-  if (t < s.out) tube(0, -L + Math.max(0, at - .003), -L + at + .028, r * .97, [.80, .80, .76]);
+  if (t < s.out || s.stuck) tube(0, -L + Math.max(0, at - .003), -L + at + .028, r * .97, [.80, .80, .76]);
   else {
     const q = t - s.out, d = s.drag > 0 ? Math.log(1 + s.drag * s.speed * q) / s.drag : s.speed * q, b = clamp(eye.far * .0025, .0042, .06), wide = Math.tan(s.spread * Math.PI / 360);
     for (let i = 0; i < s.pellets; i++) { const a = i * 2.4, e = Math.sqrt((i + .3) / s.pellets), o = r * .7 * e + d * wide * e; put(orb, M.move([x + Math.cos(a) * o, y + Math.sin(a) * o, z + d + .01 * (i % 3)], [b, b, b]), [.78, .78, .80]); }
@@ -231,7 +231,7 @@ function numbers() {
   if (g.blow) { const b = g.blow; rows.push(['Weight', `${b.mass.toFixed(b.mass < 1 ? 2 : 1)} kg`], ['Largest force', b.force > 2000 ? `${(b.force / 1000).toFixed(1)} kN` : `${b.force.toFixed(0)} N`], ['Touches the ground', `${b.touch.toFixed(1)} ms`], ['Vibration drawn', `x ${Number(thing.grow.toPrecision(2)).toLocaleString('en')}`]); }
   if (g.shot) {
     const s = g.shot, db = v => v > 0 ? `${v.toFixed(0)} dB` : '-'; rows.push(['Metal alone, at the ear', db(s.metal)]);
-    if (s.fired) rows.push(['Outflowing gas alone', db(s.roar)], ['Charge leaves with', `${s.speed.toFixed(0)} m/s`], ['after the primer', `${((s.out - s.lock) * 1000).toFixed(2)} ms`], ['Greatest pressure', `${(s.top * 10).toFixed(0)} bar`], ['Pressure as it leaves', `${(s.last * 10).toFixed(0)} bar`], ['Powder burnt inside', `${(s.burnt * 100).toFixed(0)} %`], ['Recoil of the free gun', `${s.recoil.toFixed(1)} m/s`]);
+    if (s.fired) rows.push(['Outflowing gas alone', db(s.roar)], ...(s.stuck ? [['Charge', 'stuck in the barrel, too little powder']] : [['Charge leaves with', `${s.speed.toFixed(0)} m/s`], ['after the primer', `${((s.out - s.lock) * 1000).toFixed(2)} ms`]]), ['Greatest pressure', `${(s.top * 10).toFixed(0)} bar`], ...(s.stuck ? [] : [['Pressure as it leaves', `${(s.last * 10).toFixed(0)} bar`]]), ['Powder burnt inside', `${(s.burnt * 100).toFixed(0)} %`], ['Recoil of the free gun', `${s.recoil.toFixed(1)} m/s`]);
     if (s.fired && s.side > 0) rows.push([gun.gap ? 'Gas from the cylinder gap' : 'Gas from the bolt', db(s.side)]); if (s.home > 0) rows.push(['Bolt flies back with', `${s.bolt_speed.toFixed(1)} m/s`], ['Bolt is home after', `${(s.home * 1000).toFixed(0)} ms`]);
     rows.push(['Hammer falls for', `${(s.lock * 1000).toFixed(1)} ms`], ['The gun bends at', `${s.tones.slice(0, 4).map(f => f.toFixed(0)).join(', ')} Hz`]); if (s.grow === undefined) { let m = 0; for (const v of s.bent) m = Math.max(m, Math.abs(v)); s.grow = m ? .007 / (m * 1e-8) : 0; } rows.push(['Bending drawn', `x ${Number(s.grow.toPrecision(2)).toLocaleString('en')}`]);
   }

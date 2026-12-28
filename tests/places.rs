@@ -197,3 +197,21 @@ fn finished_shots() {
     let power = |x: &[f32]| x[4800..9600].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
     assert!(power(&all[2]) > 4.0 * power(&all[1]) && power(&all[1]) > 4.0 * power(&all[0]));
 }
+
+/// Every end of the page's sliders gives an answer in time, also a leaking revolver with hardly any powder; a charge may stay stuck.
+#[test]
+fn odd_loads_never_hang() {
+    let t = std::time::Instant::now();
+    let with = |name: &str, change: &[(&str, f64)]| { let mut j = files::load("guns", name).unwrap(); for (k, v) in change { j.set(k, (*v).into()).unwrap(); } fire(&Gun::new(&j).unwrap(), 0.03) };
+    for s in [
+        with("revolver", &[("barrel", 0.225), ("powder", 0.00012), ("load", 0.0119), ("flash", 0.31)]),
+        with("revolver", &[("barrel", 0.257), ("powder", 0.000115), ("load", 0.0153), ("gap_width", 0.0004)]),
+        with("m16", &[("barrel", 0.254), ("powder", 0.00223), ("load", 0.0054), ("flash", 1.0)]),
+        with("shotgun", &[("barrel", 0.915), ("powder", 0.00095), ("load", 0.0517)]),
+    ] {
+        assert!(!s.stuck && s.speed > 50.0 && s.blast.len() > 5000 && s.blast.iter().all(|v| v.is_finite()));
+    }
+    let s = with("revolver", &[("friction", 3e7), ("powder", 0.00012)]);
+    assert!(s.stuck && s.speed == 0.0 && s.blast.iter().all(|v| v.is_finite()));
+    assert!(t.elapsed().as_secs_f64() < 20.0, "{:?}", t.elapsed());
+}
