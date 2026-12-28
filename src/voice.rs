@@ -76,10 +76,33 @@ impl Slow {
 /// Air that leaves the narrow place of a consonant: cell, area (m2), how much of the loss counts; face where it hits teeth or lips,
 /// strength and corner (Hz) of the hiss.
 #[derive(Clone, Copy)]
-struct Jet { cell: usize, a: f64, k: f64, hits: usize, hiss: f64, tone: f64 }
+struct Jet { band: (f64, f64), cell: usize, a: f64, k: f64, hits: usize, hiss: f64, tone: f64 }
 
 /// `Sound` of a consonant and how far it is formed.
-struct Close { s: Sound, x: Slow, wide: Slow, part: Slow, home: f64, since: f64 }
+struct Close { s: Sound, x: Slow, wide: Slow, part: Slow, place: Slow, home: f64, since: f64 }
+
+/// Keeps a band of a hiss: 12 dB per octave below, 24 dB above.
+#[derive(Default)]
+struct Band { of: (f64, f64), k: f64, c: [f64; 3], a: [f64; 2], z: [[f64; 2]; 2] }
+impl Band {
+    #[inline]
+    fn go(&mut self, mut x: f64, of: (f64, f64), dt: f64) -> f64 {
+        if of != self.of {
+            self.of = of;
+            self.k = 1.0 - (-TAU * of.0 * dt).exp();
+            // (two equal low passes, together 3 dB down at the edge)
+            let g = (PI * (1.25 * of.1).max(1.0) * dt).min(1.4).tan();
+            let n = 1.0 / (1.0 + g * 2f64.sqrt() + g * g);
+            self.c = [g * g * n, 2.0 * (g * g - 1.0) * n, (1.0 - g * 2f64.sqrt() + g * g) * n];
+        }
+        if of.0 > 0.0 { for a in &mut self.a { *a += self.k * (x - *a); x -= *a; } }
+        if of.1 > 0.0 {
+            let [b, p, q] = self.c;
+            for z in &mut self.z { let y = b * x + z[0]; z[0] = 2.0 * b * x - p * y + z[1]; z[1] = b * x - q * y; x = y; }
+        }
+        x
+    }
+}
 
 /// Points of a vowel's shape from the glottis to the lips: diameter in mm, and its length (m). `push`: share of the usual breath; the
 /// mouth lets less out of a narrow vowel, and speakers make up for a part of it.
@@ -97,6 +120,12 @@ pub struct Voice {
     pub saying: String,
     tune: f64,
     apart: f64,
+    /// speaking: share of the usual breath, how far the folds stay apart
+    force: Slow,
+    soft: Slow,
+    softly: (f64, f64),
+    /// formed while the mouth is still shut before it
+    under: Option<String>,
     /// singing: vibrato of the held note, a deep breath between two lines, and that it is a song
     sway: f64,
     /// the folds are together and wait for the breath
@@ -150,6 +179,7 @@ pub struct Voice {
     rng: Rng,
     shake: [Slow; 3],
     noise: [Turb; 5],
+    band: Band,
     hiss: f64,
     rub: f64,
     kicks: [(usize, f64, f64); 4],
@@ -189,7 +219,7 @@ impl Voice {
             if !(0.06..0.3).contains(&len) || d.len() < 4 || d.iter().any(|d| !(0.3..60.0).contains(d)) { return Err(format!("vowel {n}: length in m and at least four diameters in mm expected")); }
             shapes.push(Shape { name: n.clone(), len, d, push: j.f_or(&format!("effort.{n}"), 1.0) });
         }
-        let closes = speech::sounds(j)?.into_iter().map(|s| Close { home: s.at, since: 0.0, s, x: Slow::default(), wide: Slow::default(), part: Slow::default() }).collect();
+        let closes = speech::sounds(j)?.into_iter().map(|s| Close { home: s.at, place: Slow::at(s.at), since: 0.0, s, x: Slow::default(), wide: Slow::default(), part: Slow::default() }).collect();
         let points = shapes[0].d.len();
         if shapes.iter().any(|s| s.d.len() != points) { return Err("all vowels need the same number of diameters".into()); }
         let first = shapes.iter().position(|s| s.name == "neutral").unwrap_or(0);
@@ -236,9 +266,9 @@ impl Voice {
         let rest_gap = j.f_or("rest_gap", 0.0025);
         let mut v = Voice {
             over, dt, d: s.d.iter().map(|&d| Slow::at(d)).collect(), len: Slow::at(s.len), lung: Slow::default(), gap: Slow::at(rest_gap), ct: Slow::at(ct), ta: Slow::at(wish.body), palate: Slow::default(), effort: Slow::at(1.0),
-            into: vec![(0, 0.0, 0.0); sides.len()], shapes, closes, script: VecDeque::new(), saying: String::new(), tune: 1.0, apart: 0.0, practised: j.nums("practised").chunks_exact(2).map(|x| (x[0], x[1])).collect(), low: j.f_or("sings", 1.0).clamp(0.3, 3.0), sway: 0.0, ready: false, deep: false, song: false, airway, tract, sides, lips: Mouth::default(), folds, dec: Decimator::new(over, 3), rest_gap, port: j.f_or("nose.port", 1.0e-4),
+            into: vec![(0, 0.0, 0.0); sides.len()], shapes, closes, script: VecDeque::new(), saying: String::new(), tune: 1.0, apart: 0.0, practised: j.nums("practised").chunks_exact(2).map(|x| (x[0], x[1])).collect(), low: j.f_or("sings", 1.0).clamp(0.3, 3.0), force: Slow::at(1.0), soft: Slow::default(), softly: (1.0, 0.0), under: None, sway: 0.0, ready: false, deep: false, song: false, airway, tract, sides, lips: Mouth::default(), folds, dec: Decimator::new(over, 3), rest_gap, port: j.f_or("nose.port", 1.0e-4),
             lung_r: j.f_or("airways.resistance", 5e4), air: j.f_or("airways.air", 0.0045), full: j.f_or("airways.air", 0.0045), rested: 0.0, gasp: false, wait: false, late: 0.0, spent: 0.07 * j.f_or("airways.air", 0.0045), press: 0.0, swell: 0.0, pitch: 0.0, learnt: j.f_or("learnt", 0.0), usual: wish.pitch, at_first: j.f_or("learnt", 0.0), period: 0.0, crossed: false, odd: 0, heard: 0.0, mean: 0.0, top: 0.0, rng: Rng::new(seed ^ 77), shake: Default::default(),
-            noise: std::array::from_fn(|i| Turb::new(seed * 10 + i as u64)), hiss: j.f_or("noise.glottis", 0.1), rub: j.f_or("noise.mouth", 0.05), kicks: Default::default(), jets: vec![], shut: 0.0, skin: j.f_or("skin", 0.3),
+            noise: std::array::from_fn(|i| Turb::new(seed * 10 + i as u64)), band: Band::default(), hiss: j.f_or("noise.glottis", 0.1), rub: j.f_or("noise.mouth", 0.05), kicks: Default::default(), jets: vec![], shut: 0.0, skin: j.f_or("skin", 0.3),
             last: [0.0; 3], shelf: [0.0; 3], ticks: 0, time: 0.0, flow: 0.0, film: vec![], filming: 0, wish,
         };
         v.muscles();
@@ -295,7 +325,7 @@ impl Voice {
         // (just before the folds close and the mouth takes the first sound)
         else { next.0 + self.late <= self.time + 0.135 && self.air < self.needs(start, false) }
     }
-    pub fn hush(&mut self) { if !self.script.is_empty() { self.script.clear(); self.wish.on = false; } self.wish.close = None; self.saying.clear(); (self.tune, self.apart, self.sway, self.deep, self.song) = (1.0, 0.0, 0.0, false, false); }
+    pub fn hush(&mut self) { if !self.script.is_empty() { self.script.clear(); self.wish.on = false; } self.wish.close = None; self.saying.clear(); self.softly = (1.0, 0.0); self.under = None; (self.tune, self.apart, self.sway, self.deep, self.song) = (1.0, 0.0, 0.0, false, false); }
 
     /// Every `TICK` steps: where the muscles have got to.
     fn muscles(&mut self) {
@@ -308,23 +338,28 @@ impl Voice {
                 Order::On(b) => self.wish.on = b,
                 // Ы lies between I and the mouth at rest
                 // (a written Е after a soft consonant is closer than Э)
-                Order::Vowel(v) => self.wish.shape = match v.as_str() { "Ы" => vec![("I".into(), 0.55), ("neutral".into(), 0.45)], "Je" => vec![("E".into(), 0.75), ("I".into(), 0.25)], _ => vec![(v, 1.0)] },
+                Order::Vowel(v) => self.wish.shape = match v.as_str() { "Ы" => vec![("I".into(), 0.55), ("neutral".into(), 0.45)], "ə" => vec![("neutral".into(), 0.6), ("A".into(), 0.4)], "Je" => vec![("E".into(), 0.75), ("I".into(), 0.25)], _ => vec![(v, 1.0)] },
                 Order::Close(c) => self.wish.close = c,
                 Order::Apart(x) => self.apart = x,
                 Order::Tune(x) => {
                     // a singer knows how the own folds answer at every pitch and need not listen first
-                    if self.song { let p = self.wish.pitch; self.learnt += self.known(p * x) - self.known(p * self.tune);
-                        // what is heard while the pitch slides is no mistake
-                        if x != self.tune { self.heard = 0.0; } }
+                    let p = self.wish.pitch;
+                    self.learnt += self.known(p * x) - self.known(p * self.tune);
+                    // what is heard while the pitch slides is no mistake
+                    if self.song && x != self.tune { self.heard = 0.0; }
                     self.tune = x;
                 }
                 Order::Show(t) => self.saying = t,
                 Order::Breathe => self.deep = true,
                 Order::Sway(x) => self.sway = x,
+                Order::Force(x) => self.softly.0 = x,
+                Order::Soft(x) => self.softly.1 = x,
+                Order::Under(c) => self.under = c,
                 Order::Ready => (self.ready, self.deep) = (true, false),
             }
         }
-        if self.script.is_empty() { (self.sway, self.song) = (0.0, false); }
+        if self.script.is_empty() { (self.sway, self.song, self.softly, self.under) = (0.0, false, (1.0, 0.0), None); }
+        let (force, soft) = (self.force.go(self.softly.0, 0.025, over), self.soft.go(self.softly.1, 0.025, over));
         if self.wish.on || self.air >= self.full { self.deep = false; }
         if self.wish.on || self.script.is_empty() { self.ready = false; }
         // who holds a tone and has run out of air stops for a breath
@@ -350,7 +385,8 @@ impl Voice {
         let fetch = deep || w.breathe && self.rested > 0.25 && self.air < self.full;
         // empty lungs give no pressure
         let left = (self.air / 2e-4).clamp(0.0, 1.0);
-        let push = high * self.effort.x * self.lung.go(if on { w.push * left } else if deep { -2500.0 } else if fetch { -120.0 } else { 0.0 }, if on { 0.03 } else if deep { 0.05 } else if fetch { 0.08 } else { 0.035 }, over) * (1.0 + 0.012 * b + beat);
+        let push = high * self.effort.x * self.lung.go(// (between two phrases one breathes quietly, between two lines of a song in haste)
+            if on { w.push * force * left } else if deep { if self.song || self.wait { -2500.0 } else { -700.0 } } else if fetch { -120.0 } else { 0.0 }, if on { 0.03 } else if deep { 0.05 } else if fetch { 0.08 } else { 0.035 }, over) * (1.0 + 0.012 * b + beat);
         // gliding, or every step of the breath would be heard as a tone
         self.swell = (push - self.press) / TICK as f64;
         let ta = self.ta.go(w.body, 0.04, over);
@@ -363,7 +399,7 @@ impl Voice {
         let ct = self.ct.go(self.folds.ct_for(goal * self.learnt.exp(), ta), 0.012, over);
         // voiceless ones part the folds
         let apart = if self.script.is_empty() { now.as_ref().map_or(0.0, |s| s.gap) } else { self.apart };
-        let gap = self.gap.go(if on || self.ready || self.rested < 0.06 { w.gap.max(apart) } else { self.rest_gap }, if on { 0.014 } else if self.ready { 0.025 } else if deep { 0.03 } else { 0.09 }, over);
+        let gap = self.gap.go(if on || self.ready || self.rested < 0.06 { (w.gap + soft).max(apart) } else { self.rest_gap }, if on { 0.014 } else if self.ready { 0.025 } else if deep { 0.03 } else { 0.09 }, over);
         self.folds.set(&Larynx { ct, ta, gap: gap + 1e-5 * c }, TICK);
         // turbulence: the jet out of the folds, met by the false folds and the lid of the larynx; and the narrowest place of the mouth
         let h = self.folds.area / self.folds.len;
@@ -380,10 +416,11 @@ impl Voice {
         // throat and mouth
         let mut moved = 0.0f64;
         for (k, c) in self.closes.iter_mut().enumerate() {
-            c.since = if now == Some(k) { c.since + over } else { 0.0 };
+            let formed = now == Some(k) || now.is_some() && self.under.as_ref().is_some_and(|u| c.s.name == *u);
+            c.since = if formed { c.since + over } else { 0.0 };
             // a rolled sound beats: shut a little more than half of the time
             let shut = c.s.beat == 0.0 || (c.since * c.s.beat).fract() < 0.55;
-            let (goal, tau) = if now == Some(k) && shut { (c.s.much, c.s.tau) } else { (0.0, c.s.tau) };
+            let (goal, tau) = if formed && shut { (c.s.much, c.s.tau) } else { (0.0, c.s.tau) };
             let was = c.x.x;
             moved = moved.max(100.0 * (c.x.go(goal, tau, over) - was).abs());
             // behind a shut mouth the throat gives way, so that the voice can go on for a while
@@ -391,14 +428,14 @@ impl Voice {
             moved = moved.max(100.0 * (c.wide.go(if goal > 0.0 && w.on { c.s.swell } else { 0.0 }, 0.045, over) - was).abs());
             // rounded lips part for a hiss from behind them, and are round again after it
             let was = c.part.x;
-            moved = moved.max(10.0 * (c.part.go(if now == Some(k) && c.s.lips > 0.0 { 1.0 } else { 0.0 }, 0.018, over) - was).abs());
+            moved = moved.max(10.0 * (c.part.go(if formed && c.s.lips > 0.0 { 1.0 } else { 0.0 }, 0.018, over) - was).abs());
             if goal == 0.0 && c.x.x < 1e-7 && c.wide.x < 1e-7 && c.part.x < 1e-7 { (c.x, c.wide, c.part) = Default::default(); }
             // the back of the tongue shuts further forward before I than before U
             if goal > 0.0 && c.s.follow > 0.0 {
                 let front: f64 = w.shape.iter().map(|s| s.1 * match s.0.as_str() { "I" => 1.0, "E" => 0.6, "U" | "O" => -0.4, _ => 0.0 }).sum();
-                let go = c.home + c.s.follow * front - c.s.at;
-                c.s.at += over / 0.03 * go;
-                moved = moved.max((go * 1e-3).abs());
+                let was = c.s.at;
+                c.s.at = c.place.go(c.home + c.s.follow * front, 0.02, over);
+                moved = moved.max((c.s.at - was).abs());
             }
         }
         let all: f64 = w.shape.iter().filter(|s| self.shapes.iter().any(|x| x.name == s.0)).map(|s| s.1).sum();
@@ -447,9 +484,12 @@ impl Voice {
             // (where the vowel is as narrow itself, the consonant adds nothing)
             let k = k * (4.0 * (1.0 - a / there)).clamp(0.0, 1.0);
             if k <= 0.0 { continue; }
-            let cell = ((s.at * n as f64) as usize).min(n - 1);
+            // (a place that moves goes over from cell to cell, a jump would click)
+            let x = (s.at * n as f64 - 0.5).clamp(0.0, n as f64 - 1.0);
+            let (cell, on) = (x as usize, x.fract());
             let v = self.tract.q[cell + 1].abs() / a;
-            self.jets.push(Jet { cell, a, k, hits: ((s.hits * n as f64) as usize).max(cell + 2), hiss: hiss * k, tone: (0.2 * v / (a / 0.008).max(3e-4)).clamp(500.0, s.tone) });
+            self.jets.push(Jet { band: (s.low, s.edge), cell, a, k: k * if cell + 2 < n { 1.0 - on } else { 1.0 }, hits: ((s.hits * n as f64) as usize).max(cell + 2), hiss: hiss * k, tone: (0.2 * v / (a / 0.008).max(3e-4)).clamp(500.0, s.tone) });
+            if on > 0.0 && cell + 2 < n { self.jets.push(Jet { band: (0.0, 0.0), cell: cell + 1, a, k: k * on, hits: n - 1, hiss: 0.0, tone: 600.0 }); }
             self.shut = f64::max(self.shut, 1.0 - (a / 1e-5).min(1.0));
         }
         self.kicks[3] = ((least + 2).min(n - 1), 0.0, (0.2 * v / d).clamp(300.0, 9000.0));
@@ -501,7 +541,7 @@ impl Voice {
             // (lips: what they hit is outside; no jet is faster than the breath can drive it)
             let v = (self.tract.q[j.cell + 1] / j.a).clamp(-60.0, 60.0);
             let wild = ((v.abs() * (4.0 * j.a / PI).sqrt() * RHO / MU - 1200.0) / 1500.0).clamp(0.0, 1.0);
-            if wild > 0.0 { let x = self.noise[4].get(j.tone, dt); self.tract.kick(j.hits.min(nt - 1), j.hiss * wild * (j.a / 7e-6).min(1.0) * RHO * v * v * x); }
+            if wild > 0.0 { let x = self.band.go(self.noise[4].get(j.tone, dt), j.band, dt); self.tract.kick(j.hits.min(nt - 1), j.hiss * wild * (j.a / 7e-6).min(1.0) * RHO * v * v * x); }
         }
         // the ear follows the pulses
         self.flow = u;

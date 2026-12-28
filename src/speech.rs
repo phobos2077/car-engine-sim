@@ -17,6 +17,8 @@ pub struct Sound {
     pub lips: f64,
     /// highest corner of that hiss (Hz): thin sharp jets hiss higher than wide soft ones
     pub tone: f64,
+    /// what hits an edge hisses in a band: below `low` it is weak, above `edge` it soon ends (Hz, 0 = neither)
+    pub low: f64, pub edge: f64,
     /// beats per second of a rolled sound, 0 = held
     pub beat: f64,
     /// how much wider the throat behind it gets while it lasts
@@ -42,7 +44,7 @@ pub fn sounds(j: &Json) -> Result<Vec<Sound>, String> {
     m.iter().map(|(n, c)| {
         let s = Sound {
             name: n.clone(), at: c.f_or("at", 1.0), area: c.f_or("area", 0.0) * 1e-4, range: c.f_or("range", 0.1), skew: c.f_or("skew", 1.0), much: c.f_or("much", 1.0),
-            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), lips: c.f_or("lips", 0.0).clamp(0.0, 6.0) * 1e-4, tone: c.f_or("tone", 6000.0).max(600.0), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
+            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), lips: c.f_or("lips", 0.0).clamp(0.0, 6.0) * 1e-4, tone: c.f_or("tone", 6000.0).max(600.0), low: c.f_or("low", 0.0).clamp(0.0, 12e3), edge: c.f_or("edge", 0.0).clamp(0.0, 16e3), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
         };
         if (0.1..=1.0).contains(&s.at) && s.range > 0.005 && s.skew > 0.0 && (0.0..3.0).contains(&s.much) && s.tau > 1e-3 { Ok(s) } else { Err(format!("consonant {n} cannot be formed")) }
     }).collect()
@@ -50,8 +52,9 @@ pub fn sounds(j: &Json) -> Result<Vec<Sound>, String> {
 
 /// `Apart`: the folds are held this far apart (half gap, m), whatever the mouth does. `Breathe`: a quick deep breath,
 /// `Ready`: the folds come together before the breath, else a voiced sound at the start would begin as a hiss,
-/// `Sway`: vibrato of a held note.
-pub enum Order { On(bool), Vowel(String), Close(Option<String>), Apart(f64), Tune(f64), Show(String), Breathe, Ready, Sway(f64) }
+/// `Sway`: vibrato of a held note, `Force`: share of the usual breath, `Soft`: how far the folds stay apart while they sound (m),
+/// `Under`: a second narrowing that is formed while the first is shut.
+pub enum Order { On(bool), Vowel(String), Close(Option<String>), Apart(f64), Tune(f64), Show(String), Breathe, Ready, Sway(f64), Force(f64), Soft(f64), Under(Option<String>) }
 
 /// How a vowel is said. `Soft`: the I that a soft consonant leaves before Е, only passed through. `Open`: a written О that is said O or A, but the stress is not known.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -59,8 +62,36 @@ enum Way { Short, Soft, Plain, Strong, Weak, Open }
 #[derive(Clone)]
 enum Part { Vowel(String, Way), Close(Sound) }
 impl Part { fn full(&self) -> bool { matches!(self, Part::Vowel(_, w) if !matches!(w, Way::Short | Way::Soft)) } }
-/// `name`: as written, for the page; `pause`: a stop or comma after it.
-struct Word { name: String, parts: Vec<Part>, pause: bool }
+/// `name`: as written, for the page; `pause`: a stop or comma after it, `stop`: which one; `guess`: which vowel is likely stressed if
+/// nothing says so; `lean`: a small word that has no stress of its own before another.
+struct Word { name: String, parts: Vec<Part>, pause: bool, stop: char, guess: usize, lean: bool }
+impl Word {
+    /// How much stress each part carries: 1 = stressed, 0.4 = just before it, less elsewhere.
+    fn weights(&self) -> Vec<f64> {
+        let full: Vec<usize> = (0..self.parts.len()).filter(|&k| self.parts[k].full()).collect();
+        let known = full.iter().position(|&k| matches!(self.parts[k], Part::Vowel(_, Way::Strong)));
+        let mut w = vec![0.0; self.parts.len()];
+        for (n, &k) in full.iter().enumerate() {
+            w[k] = match known {
+                _ if self.lean => 0.3,
+                Some(s) => if n == s { 1.0 } else if n + 1 == s { 0.4 } else if k == 0 || k + 1 == self.parts.len() { 0.3 } else { 0.15 },
+                None => if n == self.guess || full.len() == 1 { 0.9 } else { 0.4 },
+            };
+        }
+        w
+    }
+}
+/// Small words that lean on the next one.
+const LEAN: &str = "И А НА НЕ НИ ПО ДО ОТ ОБ О ИЗ ЗА ПОД НАД ПРИ БЕЗ ДЛЯ ЖЕ ЛИ БЫ НО КО ВО СО У";
+/// Which vowel of a word without an accent is likely the stressed one: endings carry no stress, a consonant at the end pulls it there.
+fn likely(w: &str) -> usize {
+    let l: Vec<char> = w.chars().filter(|c| *c != STRESS).collect();
+    let is = |c: &char| VOWELS.contains(*c) || "AEIOU".contains(*c);
+    let count = l.iter().filter(|c| is(c)).count();
+    let ends = |e: &[&str]| e.iter().any(|e| w.ends_with(e));
+    let back = if ends(&["АЯ", "ОЕ", "ЫЕ", "ИЕ", "УЮ", "ЯЯ", "ЕЕ", "ОГО", "ЕГО", "ЫМИ", "ИМИ"]) { 3 } else if ends(&["ЫЙ", "ИЙ", "ОЙ", "ЫХ", "ИХ", "ЫМ", "ОМ", "ЕМ", "СЯ", "ЛСЯ"]) { 2 } else if l.last().is_some_and(is) { 2 } else { 1 };
+    count.saturating_sub(back)
+}
 
 /// How long the tongue stays high after a soft consonant before Е (s).
 const SOFT: f64 = 0.065;
@@ -122,7 +153,7 @@ fn close(name: &str, vowels: &[String], closes: &[Sound]) -> Result<Part, String
 }
 
 /// Sounds of one Russian word.
-fn cyrillic(w: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Part>, String> {
+fn cyrillic(w: &str, lean: bool, vowels: &[String], closes: &[Sound]) -> Result<Vec<Part>, String> {
     let v = russian(w);
     let known = v.iter().any(|l| l.1);
     let alone = v.iter().filter(|l| VOWELS.contains(l.0)).count() < 2;
@@ -131,7 +162,7 @@ fn cyrillic(w: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Part>, S
         let before = i.checked_sub(1).map(|k| v[k].0);
         let glide = before.is_none_or(|b| VOWELS.contains(b) || "ЬЪ_".contains(b));
         let hard = before.is_some_and(|b| "ЖШЦ".contains(b));
-        let way = if strong { Way::Strong } else if known && !alone { Way::Weak } else { Way::Plain };
+        let way = if strong { Way::Strong } else if lean || known && !alone { Way::Weak } else { Way::Plain };
         let say = |o: &mut Vec<Part>, y: bool, l: &str, way: Way| { if y { o.push(Part::Vowel("I".into(), Way::Short)); } o.push(Part::Vowel(l.into(), way)); };
         match c {
             'А' => say(&mut o, false, "A", way),
@@ -189,13 +220,14 @@ fn read(text: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Word>, St
         if !end && held.is_empty() && is_cyrillic && ["В", "К", "С"].contains(&sound) && name == sound { held = w; return Ok(()); }
         let clean = |s: &str| s.chars().filter(|c| *c != STRESS).collect::<String>();
         if w.is_empty() {
-            if !held.is_empty() && end { let h = std::mem::take(&mut held); words.push(Word { name: h.clone(), parts: cyrillic(&h, vowels, closes)?, pause: false }); }
+            if !held.is_empty() && end { let h = std::mem::take(&mut held); words.push(Word { name: h.clone(), parts: cyrillic(&h, false, vowels, closes)?, pause: false, stop: '.', guess: 0, lean: false }); }
             return Ok(());
         }
         let h = std::mem::take(&mut held);
-        if !h.is_empty() && !is_cyrillic { words.push(Word { name: h.clone(), parts: cyrillic(&h, vowels, closes)?, pause: false }); }
-        if is_cyrillic && !h.is_empty() { words.push(Word { name: format!("{h} {}", clean(name)), parts: cyrillic(&format!("{h}Ъ{sound}"), vowels, closes)?, pause: false }); }
-        else { words.push(Word { name: clean(name), parts: if is_cyrillic { cyrillic(sound, vowels, closes)? } else { latin(sound, vowels, closes)? }, pause: false }); }
+        let guess = likely(sound);
+        if !h.is_empty() && !is_cyrillic { words.push(Word { name: h.clone(), parts: cyrillic(&h, false, vowels, closes)?, pause: false, stop: '.', guess: 0, lean: false }); }
+        if is_cyrillic && !h.is_empty() { words.push(Word { name: format!("{h} {}", clean(name)), parts: cyrillic(&format!("{h}Ъ{sound}"), false, vowels, closes)?, pause: false, stop: '.', guess, lean: false }); }
+        else { words.push(Word { name: clean(name), parts: if is_cyrillic { cyrillic(sound, false, vowels, closes)? } else { latin(sound, vowels, closes)? }, pause: false, stop: '.', guess, lean: is_cyrillic && name == sound && LEAN.split(' ').any(|l| l == sound) }); }
         Ok(())
     };
     let mut w = String::new();
@@ -206,82 +238,112 @@ fn read(text: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Word>, St
         let dash = !w.is_empty() && w.chars().all(|c| c == '-');
         take(&w, &mut words, stop)?;
         w.clear();
-        if stop || dash { if let Some(l) = words.last_mut() { l.pause = true; } }
+        if stop || dash { if let Some(l) = words.last_mut() { if !l.pause { l.stop = if dash || ",;:\n".contains(c) { ',' } else if "?!".contains(c) { c } else { '.' }; } l.pause = true; } }
     }
     take(&w, &mut words, true)?;
     if words.is_empty() { return Err("nothing to say".into()); }
+    let last = words.len() - 1;
+    words[last].stop = if "?!".contains(words[last].stop) { words[last].stop } else { '.' };
+    for (k, w) in words.iter_mut().enumerate() {
+        w.lean &= !w.pause && k < last;
+        if w.lean { w.parts = cyrillic(&w.name, true, vowels, closes)?; }
+    }
     Ok(words)
 }
 
-/// When (s) what is ordered. `each`: seconds per vowel, 0 = as spoken: long alone, short between consonants.
+/// Text as orders over time. `each`: seconds per vowel, 0 = as spoken.
+///
+/// The rhythm is that of a Russian speaker: the stressed vowel is long, loud and clear, the one before it half as long, all others short
+/// and dull; the last stress before a stop is the longest. The pitch falls slowly over the phrase, climbs for every stress, and says at the
+/// last one what the stop is: down for a full stop, up for a comma, far up and back for a question.
 pub fn orders(text: &str, vowels: &[String], closes: &[Sound], each: f64) -> Result<Vec<(f64, Order)>, String> {
     let words = read(text, vowels, closes)?;
     if words.iter().map(|w| w.parts.len()).sum::<usize>() > 600 { return Err("too long for one go".into()); }
     let spoken = words.iter().any(|w| w.parts.iter().any(|p| matches!(p, Part::Close(_))));
     // words flow into each other up to a comma or stop; vowels alone are each a breath
-    let mut groups: Vec<(Vec<(usize, String)>, Vec<Part>)> = vec![];
+    struct Group { names: Vec<(usize, String)>, parts: Vec<Part>, weight: Vec<f64>, stop: char }
+    let mut groups: Vec<Group> = vec![];
     let mut on = false;
     for w in words {
-        if !on { groups.push((vec![], vec![])); }
+        if !on { groups.push(Group { names: vec![], parts: vec![], weight: vec![], stop: '.' }); }
         let g = groups.last_mut().unwrap();
-        g.0.push((g.1.len(), w.name));
-        g.1.extend(w.parts);
+        g.names.push((g.parts.len(), w.name.clone()));
+        g.weight.extend(w.weights());
+        g.parts.extend(w.parts);
+        g.stop = w.stop;
         on = spoken && !w.pause;
     }
+    let schwa = vowels.iter().any(|v| v == "neutral");
     let mut o = vec![];
     let mut t = 0.0;
     let all = groups.len();
-    for (i, (names, parts)) in groups.into_iter().enumerate() {
-        let long = if each > 0.0 { each } else if spoken { 0.13 } else { 0.9 };
+    // nobody says two syllables quite alike
+    let odd = |k: usize, i: usize| ((k * 7 + i * 31) as f64 * 2.399).sin();
+    for (i, Group { names, parts, weight, stop }) in groups.into_iter().enumerate() {
         let next = |k: usize| parts[k..].iter().find_map(|p| if let Part::Vowel(v, _) = p { Some(v.clone()) } else { None });
         let last = parts.iter().rposition(|p| p.full());
+        // the last stress carries the meaning of the stop
+        let main = weight.iter().rposition(|&w| w >= 0.9).or(last);
         // the mouth is there before the voice
         o.push((t, Order::Show(names[0].1.clone())));
         // (a hiss at the start begins with lips at rest, or a tight U would swallow it)
-        let hiss = matches!(parts.first(), Some(Part::Close(s)) if s.gap > 0.0 && s.much <= 1.0) && vowels.iter().any(|v| v == "neutral");
+        let hiss = matches!(parts.first(), Some(Part::Close(s)) if s.gap > 0.0 && s.much <= 1.0) && schwa;
         if let Some(v) = next(0) { o.push((t, Order::Vowel(if hiss { "neutral".into() } else { v }))); }
         // (a rolled one starts to beat with the voice)
         if let Some(Part::Close(s)) = parts.first().filter(|p| matches!(p, Part::Close(s) if s.beat == 0.0)) { o.push((t, Order::Close(Some(s.name.clone())))); }
-        t += if i == 0 { 0.15 } else { 0.2 };
+        t += if i == 0 || !spoken { 0.15 } else { 0.12 };
         let start = t;
         // the folds need a while to start: a voiced sound at the start is timed from the voice, not from the breath
         let lead = if matches!(parts.first(), Some(Part::Close(s)) if s.gap < 5e-4) { 0.1 } else { 0.0 };
-        let count = parts.len() as f64;
         // a single word is said with care, a sentence faster
-        let pace = if names.len() > 1 { 0.76 } else { 1.0 };
+        let pace = if names.len() > 1 { 1.0 } else { 1.25 };
+        let mut stress: Vec<(f64, f64, bool)> = vec![];
         for (k, p) in parts.iter().enumerate() {
             if k == 0 { if lead > 0.0 { o.push((t - 0.1, Order::Ready)); } o.push((t, Order::On(true))); t += lead; }
             if let Some(n) = names.iter().find(|n| n.0 == k && k > 0) { o.push((t, Order::Show(n.1.clone()))); }
-            // the melody falls slowly over the words and rises a little for the stress
-            if spoken { o.push((t, Order::Tune(1.07 - 0.17 * k as f64 / count + if matches!(p, Part::Vowel(_, Way::Strong)) { 0.07 } else { 0.0 }))); }
+            let w = weight[k];
             match p {
                 Part::Vowel(v, way) => {
                     o.push((t, Order::Close(None)));
-                    o.push((t, Order::Vowel(v.clone())));
-                    let end = Some(k) == last && each == 0.0;
-                    let s = pace * if *way == Way::Short { 0.09 } else if *way == Way::Soft { SOFT } else if !spoken { long } else {
-                        long * match way { Way::Strong => 1.45, Way::Weak => 0.85, _ => 1.0 } * if !end { 1.0 } else if parts.len() < 3 { 2.2 } else if *way == Way::Weak { 1.7 } else { 1.5 }
-                    };
-                    if spoken { t += s; } else {
+                    // far from the stress the tongue hardly leaves its rest
+                    o.push((t, Order::Vowel(if spoken && schwa && w <= 0.3 && v == "A" { "ə".into() } else { v.clone() })));
+                    if !spoken {
+                        let s = if each > 0.0 { each } else if *way == Way::Short { 0.09 } else { 0.9 };
                         o.push((t, Order::Tune(1.03)));
                         o.push((t + s * 0.4, Order::Tune(1.0)));
                         if k + 1 == parts.len() { o.push((t + s * 0.8, Order::Tune(0.93))); }
                         t += s;
+                        continue;
                     }
+                    let end = Some(k) == last;
+                    let s = match way { Way::Short => 0.065, Way::Soft => SOFT, _ => {
+                        let long = 0.04 + 0.085 * w + if Some(k) == main { 0.03 } else { 0.0 };
+                        if each > 0.0 { each } else { long * if !end { 1.0 } else if parts.len() < 3 { 1.8 } else { 1.45 } * (1.0 + 0.07 * odd(k, i)) }
+                    } } * if each > 0.0 { 1.0 } else { pace };
+                    if p.full() {
+                        // loud and firm, or weak with folds that hardly touch
+                        o.push((t - 0.02, Order::Force(0.86 + 0.2 * w)));
+                        o.push((t - 0.02, Order::Soft(1e-4 * (3.0 - 1.4 * w))));
+                        if w >= 0.4 { stress.push((t + 0.5 * s, w + 0.1 * odd(k, i + 5), Some(k) == main)); }
+                    }
+                    t += s;
                 }
                 Part::Close(s) => {
-                    o.push((t, Order::Close(Some(s.name.clone()))));
+                    o.push((t - if k > 0 { before(&o, s) } else { 0.0 }, Order::Close(Some(s.name.clone()))));
                     // half way the tongue leaves for the next vowel
-                    if let Some(v) = next(k) { o.push((t + pace * if k == 0 && hiss { 0.8 } else { 0.25 } * s.secs, Order::Vowel(v))); }
+                    if let Some(v) = next(k) { o.push((t + if k == 0 && hiss { 0.8 } else { 0.25 } * 0.76 * s.secs, Order::Vowel(v))); }
                     // after the last vowel the tongue and lips go to rest
-                    else if vowels.iter().any(|v| v == "neutral") { o.push((t + 0.1 * s.secs, Order::Vowel("neutral".into()))); }
+                    else if schwa { o.push((t + 0.1 * s.secs, Order::Vowel("neutral".into()))); }
                     let stop = s.much > 1.0 && s.nose == 0.0 && s.beat == 0.0;
                     let end = k + 1 == parts.len();
-                    // hisses and hums at either end of a word last longer
-                    let secs = pace * s.secs * if (end || k == 0) && !stop { 1.5 } else { 1.0 };
+                    // hisses and hums at either end of a word last longer, two in a row are shorter
+                    let beside = |k: Option<usize>| k.and_then(|k| parts.get(k)).is_some_and(|p| matches!(p, Part::Close(_)));
+                    let pair = beside(Some(k + 1)) || beside(k.checked_sub(1));
+                    let air = s.gap > 5e-4 && s.much <= 1.0;
+                    let secs = pace * s.secs * if air { 0.9 } else if names.len() > 1 { 0.62 } else { 0.8 } * if (end || k == 0) && !stop { 1.4 } else if pair && !air { 0.88 } else if air && k > 0 && matches!(&parts[k - 1], Part::Close(p) if p.much > 1.0 && p.nose == 0.0) { 0.65 } else { 1.0 };
                     if s.gap > 0.0 {
                         // of a stop the folds part only when the mouth is shut, and are on their way together when it opens
-                        o.push((t + if stop && k > 0 { 0.025 } else { 0.0 }, Order::Apart(s.gap)));
+                        o.push((t + if stop && k > 0 { 0.025 } else if k > 0 { 0.015 } else { 0.0 }, Order::Apart(s.gap)));
                         if !end { o.push((t + (secs - s.early).max(0.0), Order::Apart(0.0))); }
                     }
                     t += secs;
@@ -290,15 +352,69 @@ pub fn orders(text: &str, vowels: &[String], closes: &[Sound], each: f64) -> Res
                 }
             }
         }
+        if spoken {
+            melody(&mut o, start, t, &stress, stop);
+            // the voice fades out
+            for q in 0..=4 { let x = q as f64 / 4.0; o.push((t - 0.09 + 0.09 * x, Order::Force(0.95 - 0.2 * x))); o.push((t - 0.09 + 0.09 * x, Order::Soft(1e-4 * (1.8 + 1.4 * x)))); }
+        }
         o.push((t, Order::On(false)));
-        if spoken && t - start > 2.0 && i + 1 < all { o.push((t + 0.05, Order::Breathe)); }
-        t += 0.16;
+        if spoken && t - start > 1.5 && i + 1 < all { o.push((t + 0.04, Order::Breathe)); }
+        t += if !spoken || t - start < 0.6 { 0.16 } else if stop == ',' { 0.14 } else { 0.38 };
         o.push((t, Order::Apart(0.0)));
-        o.push((t, Order::Tune(1.0)));
+        if !spoken || i + 1 == all { o.push((t, Order::Tune(1.0))); }
     }
     o.push((t + 0.25, Order::Show(String::new())));
-    o.sort_by(|a, b| a.0.total_cmp(&b.0));
+    in_order(&mut o, closes);
     Ok(o)
+}
+
+/// How long before its time a hiss is begun after a vowel (s): the slit must be there when the folds part, else a hole is heard between them.
+fn before(o: &[(f64, Order)], s: &Sound) -> f64 {
+    let open = o.iter().rev().find_map(|x| if let Order::Close(c) = &x.1 { Some(c.is_none()) } else { None }).unwrap_or(true);
+    if s.much <= 1.0 && s.hiss > 0.0 && open { 2.0 * s.tau } else { 0.0 }
+}
+
+/// In time order; and a stop that opens into a hiss (Ч, Ц) has the slit ready behind it.
+fn in_order(o: &mut Vec<(f64, Order)>, closes: &[Sound]) {
+    o.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let shuts: Vec<(f64, Option<&Sound>)> = o.iter().filter_map(|x| if let Order::Close(c) = &x.1 { Some((x.0, c.as_ref().and_then(|c| closes.iter().find(|s| s.name == *c)))) } else { None }).collect();
+    let mut under = vec![];
+    for w in shuts.windows(2) {
+        if let (Some(a), Some(b)) = (w[0].1, w[1].1) {
+            if a.much > 1.0 && a.nose == 0.0 && a.beat == 0.0 && b.much <= 1.0 && b.hiss > 0.0 {
+                under.push((w[0].0 + 0.4 * (w[1].0 - w[0].0), Order::Under(Some(b.name.clone()))));
+                under.push((w[1].0 + 0.001, Order::Under(None)));
+            }
+        }
+    }
+    o.extend(under);
+    o.sort_by(|a, b| a.0.total_cmp(&b.0));
+}
+
+/// Pitch of a spoken phrase. `stress`: middle of the vowel, its weight, is it the one that carries the meaning.
+fn melody(o: &mut Vec<(f64, Order)>, from: f64, to: f64, stress: &[(f64, f64, bool)], stop: char) {
+    let long = (to - from).max(0.1);
+    // a rise and fall around a moment, in half tones; quicker before than after
+    let hill = |x: f64, up: f64, down: f64| (-0.5 * (x / if x < 0.0 { up } else { down }).powi(2)).exp();
+    // from 0 to 1 around a moment
+    let step = |x: f64, w: f64| 0.5 + 0.5 * (x / w).tanh();
+    let (first, last) = if stop == ',' { (1.0, -1.5) } else { (1.5, -3.0) };
+    let mut t = from - 0.1;
+    while t < to {
+        let x = ((t - from) / long).clamp(0.0, 1.0);
+        let mut h = first + (last - first) * x.sqrt();
+        for (n, &(at, w, is)) in stress.iter().enumerate() {
+            let strong = w * if stop == '!' { 1.4 } else { 1.0 };
+            h += if !is { strong * if n == 0 { 6.5 } else { 5.0 } * hill(t - at, 0.06, 0.09) } else { match stop {
+                '?' => 8.0 * hill(t - at - 0.03, 0.06, 0.08) - 2.0 * step(t - at - 0.12, 0.05),
+                ',' => 6.0 * hill(t - at - 0.04, 0.07, 0.12),
+                // high at its start, then down to the bottom of the voice
+                _ => strong * 5.0 * hill(t - at + 0.05, 0.06, 0.07) - 3.0 * step(t - at - 0.02, 0.05),
+            } };
+        }
+        o.push((t, Order::Tune(2f64.powf(h / 12.0))));
+        t += 0.015;
+    }
 }
 
 /// One note: beats, half tones above the lowest of the song and the notes slurred to it; a breath after it, the end of a line of text.
@@ -475,7 +591,7 @@ pub fn sing(song: &Json, words: &str, low: f64, vowels: &[String], closes: &[Sou
         // nobody waits for the singer, who takes a little time to breathe
         at += long + if n.breath { rest } else { 0.0 };
     }
-    let mut o = vec![(0.0, Order::Vowel(plan[0].3.vowel.clone())), (0.0, Order::Breathe)];
+    let mut o = vec![(0.0, Order::Vowel(plan[0].3.vowel.clone())), (0.0, Order::Breathe), (0.0, Order::Soft(8e-5))];
     let mut fresh = true;
     // when the last vowel began, so that consonants never eat more than half of it
     let mut since = 0.0;
@@ -534,7 +650,7 @@ pub fn sing(song: &Json, words: &str, low: f64, vowels: &[String], closes: &[Sou
         since = at;
         if last { o.push((end + 0.5, Order::Show(String::new()))); o.push((end + 0.5, Order::Tune(1.0))); }
     }
-    o.sort_by(|a, b| a.0.total_cmp(&b.0));
+    in_order(&mut o, closes);
     Ok(o)
 }
 /// One consonant (or a short I) of a syllable from `t` on.
@@ -542,10 +658,10 @@ fn form(o: &mut Vec<(f64, Order)>, t: f64, p: &Part, secs: f64, first: bool, vow
     match p {
         Part::Vowel(v, _) => { o.push((t, Order::Close(None))); o.push((t, Order::Apart(0.0))); o.push((t, Order::Vowel(v.clone()))); }
         Part::Close(s) => {
-            o.push((if first { t - 0.1 } else { t }, Order::Close(Some(s.name.clone()))));
+            o.push((t - if first { 0.1 } else { before(o, s) }, Order::Close(Some(s.name.clone()))));
             if let Some(v) = vowel { o.push((t + 0.25 * secs, Order::Vowel(v.clone()))); }
             let stop = s.much > 1.0 && s.nose == 0.0;
-            o.push((t + if stop && !first { 0.02 } else { 0.0 }, Order::Apart(s.gap)));
+            o.push((t + if stop && !first { 0.02 } else if !first && s.gap > 0.0 { 0.015 } else { 0.0 }, Order::Apart(s.gap)));
             if s.gap > 0.0 { o.push((t + (secs - s.early).max(0.03), Order::Apart(0.0))); }
         }
     }

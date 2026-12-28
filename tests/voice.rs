@@ -291,7 +291,7 @@ fn part(x: &[f32], from: f64, to: f64) -> &[f32] { &x[(from * 48e3) as usize..(t
 fn hum_of_m_and_n_is_low_and_l_is_not() {
     // recorded: 500 to 1500 Hz lies 14 to 30 dB below the lowest band of a hum
     for who in ["man", "woman"] {
-        let low = |t: &str| { let x = whole(&spoken(who, t, 4)); let c = part(&x, 0.315, 0.375); band(c, 80.0, 400.0) - band(c, 500.0, 1500.0) };
+        let low = |t: &str| { let x = whole(&spoken(who, t, 4)); let c = part(&x, 0.365, 0.43); band(c, 80.0, 400.0) - band(c, 500.0, 1500.0) };
         let (m, n, l) = (low("AMA"), low("ANA"), low("ALA"));
         assert!(m > 12.0 && n > 12.0 && l < m - 6.0 && l < n - 6.0, "{who}: M {m:.0}, N {n:.0}, L {l:.0} dB");
     }

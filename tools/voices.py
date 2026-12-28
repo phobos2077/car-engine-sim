@@ -13,13 +13,13 @@ SIDES = [{"what": "left piriform fossa", "at": 0.022, "length": 0.017, "area": 0
 # consonants: place, opening (cm2), length and slant of the narrowing after Story 2005 (table I, 44 sections from the glottis to the lips)
 at = lambda i: round((i - .5) / 44, 3)
 LIPS, TIP, BACK = dict(at=at(44), range=.09, much=1.1), dict(at=at(39), range=.136, skew=1.1, much=1.3), dict(at=at(30), range=.2, skew=1.5, much=1.2, tau=.016, follow=.09)
-HISS, HUSH, LIP = dict(at=at(38.5), area=.07, range=.18, skew=.7, hits=.965, tone=6000, lips=1.0), dict(at=at(33), area=.1, range=.25, skew=.5, hits=.95, tone=3500, lips=1.6), dict(at=at(43), area=.09, range=.09, hits=1.0)
+HISS, HUSH, LIP = dict(at=at(38.5), area=.07, range=.18, skew=.7, hits=.965, tone=9000, edge=9500, lips=1.0, tau=.02), dict(at=at(33), area=.1, range=.25, skew=.5, hits=.95, tone=5000, low=4500, edge=6600, lips=1.6, tau=.02), dict(at=at(43), area=.09, range=.09, hits=1.0)
 CONSONANTS = {
     "M": dict(LIPS, nose=1, secs=.11), "N": dict(TIP, nose=1, secs=.105),
     "P": dict(LIPS, gap=1.2, secs=.13, early=.0, hiss=.01), "B": dict(LIPS, secs=.1, hiss=.01, swell=.35), "T": dict(TIP, lips=1.0, gap=1.2, secs=.13, early=.0, hiss=.02), "D": dict(TIP, lips=1.0, secs=.1, hiss=.02, swell=.45),
     "K": dict(BACK, gap=1.3, secs=.13, early=-.015, hiss=.025, hits=.78, tone=3000), "G": dict(BACK, secs=.115, hiss=.015, hits=.78, tone=3000, swell=.6),
-    "S": dict(HISS, gap=2.0, secs=.15, early=.03, hiss=.007), "Z": dict(HISS, area=.09, gap=.12, secs=.12, hiss=.035, swell=.25), "SH": dict(HUSH, gap=2.0, secs=.15, early=.03, hiss=.007), "ZH": dict(HUSH, area=.12, gap=.12, secs=.12, hiss=.03, swell=.25),
-    "F": dict(LIP, gap=2.0, secs=.14, early=.03, hiss=.007), "V": dict(LIP, area=.06, secs=.085, hiss=.008), "X": dict(BACK, much=1.0, area=.13, gap=2.0, secs=.14, early=.03, hiss=.006, hits=.75, tone=800),
+    "S": dict(HISS, gap=2.0, secs=.15, early=.03, hiss=.0075), "Z": dict(HISS, area=.09, gap=.12, secs=.12, hiss=.025, swell=.25), "SH": dict(HUSH, gap=2.0, secs=.155, early=.03, hiss=.0115), "ZH": dict(HUSH, area=.12, gap=.12, secs=.12, hiss=.055, low=3500, swell=.25),
+    "F": dict(LIP, gap=2.0, secs=.14, early=.03, hiss=.007), "V": dict(LIP, area=.06, secs=.085, hiss=.008), "X": dict(BACK, much=1.0, area=.13, gap=2.0, secs=.14, early=.03, hiss=.006, hits=.75, tone=500),
     "H": dict(at=.3, area=9, range=.05, gap=1.0, secs=.1, hiss=0), "L": dict(at=at(40), area=.1, range=.11, secs=.1, hiss=0),
     # the tip of the tongue beats against the palate
     "R": dict(at=at(38), range=.1, much=1.3, beat=22, secs=.09, tau=.005, hiss=.002)}
@@ -32,7 +32,7 @@ MAN = {"title": "Man", "order": 0, "pitch": 110, "push": 600, "learnt": -0.22, "
        "consonants": CONSONANTS,
        # correction of the string at held pitches, read off after 1.2 s: Hz, correction, ..
        "practised": [95, -.294, 112, -.229, 134, -.215, 159, -.213, 189, -.199, 225, -.197, 268, -.185],
-       "noise": {"glottis": 0.01, "mouth": 0.0007}, "skin": 0.3, "effort": {"A": 0.88, "O": 1.05, "U": 1.25, "E": 1.0, "I": 1.3},
+       "noise": {"glottis": 0.004, "mouth": 0.0007}, "skin": 0.3, "effort": {"A": 0.88, "O": 1.05, "U": 1.25, "E": 1.0, "I": 1.3},
        # resonances (Hz) with the folds shut that give the formants of the Qwen3-TTS reference voice while it sounds
        "wanted": {"length": 0.168, "A": [705, 1290, 2500, 3500], "O": [410, 740, 2640, 3180], "U": [325, 650, 2460, 3350], "E": [432, 1740, 2500, 3500], "I": [250, 2110, 2720, 3450]}}
 def smaller(o, k):
@@ -41,7 +41,7 @@ WOMAN = dict(MAN, sings=.82, practised=[145, -.275, 176, -.243, 210, -.204, 249,
        folds=dict(MAN["folds"], length=0.0105, thick=0.0025, damping=[0.09, 0.09, 0.09], swing=3e-4, mucosa=0.0015, ligament=0.0015, muscle=0.003, soft_edge=1.5e-5, lean=1.4e-4, chink=1.5e-6),
        airways=dict(MAN["airways"], air=0.0033, resistance=1.9e5, tubes=[[round(a, 5), round(b, 6), c] for a, b, c in smaller(LUNG, 0.87)]),
        tract=dict(MAN["tract"], sides=[dict(s, at=0.018, length=round(s["length"] * 0.8, 4), area=0.45e-4) for s in SIDES]),
-       consonants={**{k: {**c, "hiss": round(c.get("hiss", 0) * .7, 4)} for k, c in CONSONANTS.items()}, "V": dict(CONSONANTS["V"], hiss=.02, gap=.05)}, nose={"at": 0.072, "d": [12.5, 12.0, 14.2, 12.0, 9.57, 9.23], "length": 0.1, "loss": 5.0, "port": 0.000148, "sinuses": [{"at": 0.0217, "area": 1.13e-05, "length": 0.005, "volume": 4e-05, "damp": 103.0}, {"at": 0.0484, "area": 2.51e-05, "length": 0.005, "volume": 2e-05, "damp": 209.0}, {"at": 0.0199, "area": 2.78e-05, "length": 0.005, "volume": 3.14e-06, "damp": 1030.0}]}, rest_gap=0.0018,
+       consonants={**{k: {**c, "hiss": round(c.get("hiss", 0) * .7, 4)} for k, c in CONSONANTS.items()}, "V": dict(CONSONANTS["V"], hiss=.02, gap=.05), "S": dict(CONSONANTS["S"], hiss=.0035)}, nose={"at": 0.072, "d": [12.5, 12.0, 14.2, 12.0, 9.57, 9.23], "length": 0.1, "loss": 5.0, "port": 0.000148, "sinuses": [{"at": 0.0217, "area": 1.13e-05, "length": 0.005, "volume": 4e-05, "damp": 103.0}, {"at": 0.0484, "area": 2.51e-05, "length": 0.005, "volume": 2e-05, "damp": 209.0}, {"at": 0.0199, "area": 2.78e-05, "length": 0.005, "volume": 3.14e-06, "damp": 1030.0}]}, rest_gap=0.0018,
        wanted={"length": 0.143, "A": [850, 1400, 2950, 4100], "O": [430, 880, 2950, 3950], "U": [345, 740, 2850, 3950], "E": [545, 2300, 2980, 4250], "I": [300, 2700, 3400, 4300]})
 def text(o, ind=0):
     if isinstance(o, dict) and ind < 4: return "{\n" + ",\n".join(" " * (ind + 2) + json.dumps(k) + ": " + text(v, ind + 2) for k, v in o.items()) + "\n" + " " * ind + "}"

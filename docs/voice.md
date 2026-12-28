@@ -50,18 +50,22 @@ M N L R V Z ZH B D G, voiceless F S SH X (as in "loch") H P T K. Each is a few n
 - **V, Z, L and others at the start of a word**: the folds close first, then the breath comes, and the sound is timed from the voice, about 0.1 s later. With the breath first VA begins as FA. V itself has only a weak hiss, 20 to 30 dB below the vowel.
 - **B, D, G**: shut with the folds together. The throat gives way (`swell`), so the voice hums on until the pressures are equal.
 - **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added. On its way shut a stop is given no hiss, as none is heard in recordings.
+- **CH (Ч), TS (Ц)**: the slit of the hiss is formed while the tongue still shuts the mouth, so the stop opens straight into it. After a vowel the slit is begun a little before the folds part; else a hole of 80 ms is heard.
 - **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice. The lips of U and O are as narrow as the slit itself and would swallow the hiss, so they part while S, SH, Z, ZH, T or D lasts (`lips`: least opening in cm2, chosen so that SH and CH between U and U are about as loud from 2 to 4 kHz as between A and A; before, 20 dB were missing and they sounded like F).
 - **R**: the tip of the tongue beats 22 times per second, two or three beats, gaps of about 25 ms and 25 to 30 dB as in the reference. The beat is given, it does not come from the breath.
 
-`speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. About 200 common words (это, когда, хорошо) are known with their stress; in others without an accent all vowels are equal. A consonant before Е is soft: the tongue passes through I, and this Е is a quarter of the way from Э to I. Words flow into each other up to a comma or stop, and sentences are faster than single words.
+`speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. About 200 common words (это, когда, хорошо) are known with their stress; in others without an accent the ending decides (often wrong: an accent helps), and О stays О. A consonant before Е is soft: the tongue passes through I, and this Е is a quarter of the way from Э to I. Words flow into each other up to a comma or stop, and sentences are faster than single words.
+
+**Rhythm and melody.** A stressed vowel lasts about 125 ms, the one before it 75, others 55 to 65 and are dull (А becomes ə because the tongue hardly leaves its rest); the last stress before a stop is the longest. Stress is also louder and firmer, the rest softer with the folds up to 0.28 mm apart. Small words (на, по, и) lean on the next one. The pitch falls slowly over the phrase and climbs 5 to 6 half tones for every stress; the last one falls for a full stop, rises for a comma, rises further and comes back for a question. Lengths and heights are set after eight sentences of the Qwen3-TTS voices, which speak faster still (stressed 80 to 90, others about 50 ms).
 
 Compared with the Qwen3-TTS voices (`tools/voice_refs.py` makes the vowels):
 
 | | Reference | Simulated |
 |---|---|---|
-| Hiss above 2 kHz against the vowel A, man: S, SH, F, X, Z, ZH | -8, -6, -22, -22, -10, -10 dB | -7, -6, -22, -22, -10, -11 dB |
-| the same, woman | -8, -2, -17, -18, -11, -6 dB | -4, -3, -21, -18, -15, -16 dB |
-| 24 English words, a recogniser (Whisper small.en) chooses the likeliest of the 24 | 23 man, 24 woman | 21 man, 24 woman |
+| S in read sentences, man: 3.5, 5, 7, 10 kHz | 18, 24, 24, 12 dB | 18, 30, 23, 17 dB |
+| SH, the same | 18, 22, 14, 2 dB | 21, 20, 17, 8 dB |
+| CH, the same | 20, 22, 18, 5 dB | 21, 19, 16, 9 dB |
+| 24 English words, a recogniser (Whisper small.en) chooses the likeliest of the 24 | 23 man, 24 woman | 23 man, 24 woman |
 | MA, NA, LA, VA, RA, chosen among the five | 5 and 5 | 5 man, 5 woman |
 | the same words, the recogniser writes down what it hears | 16 man, 17 woman | 5 man, 4 woman (before M, N, V and R were corrected) |
 
@@ -124,7 +128,7 @@ Calculated in the picture: pressures (colour), widths of throat and mouth and so
 - Chosen, not derived: damping of the tissue and how it grows, impact stiffness, strength of the hiss, the share heard through the skin (0.3), `effort` (more breath for narrow vowels), size of the unrest.
 - The folds move sideways only; no ventricle or false folds in the flow.
 - The tongue moves in a straight line from shape to shape. L has no way round its sides, R beats by order, not by itself. The woman's M is close to her N. Between I and I the voiced hisses Z and ZH nearly vanish, between U and U they are weak.
-- Chosen for the consonants: strength and corner of each hiss (fitted to the reference after A), how long each lasts, how much the throat gives way.
+- Chosen for the consonants: strength and band of each hiss (`low`, `edge`; S and SH fitted to the reference in sentences), how long each lasts, how much the throat gives way.
 - A high I or U, whose first resonance lies at the pitch, can make the voice jump, as it does with untrained singers.
 
 ## Own voice
