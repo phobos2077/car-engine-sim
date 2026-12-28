@@ -479,11 +479,11 @@ fn raw_engine_idles_like_a_big_cam_v8() {
         (a.join().unwrap(), b.join().unwrap())
     });
     let ch = |t: &Take, n: &str| t.ch[t.names.iter().position(|x| x == n).unwrap()][9600..].to_vec();
-    let (a, b) = (ch(&raw, "stack"), ch(&tame, "stack"));
+    let (a, b) = (ch(&raw, "side_left"), ch(&tame, "stack"));
     let (la, lb) = (likeness(&a, 850.0), likeness(&b, 850.0));
     // steepest step from one sample to the next against the peak
     let step = |x: &[f32]| x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max) / dsp::peak(x);
-    println!("one cycle and the next: raw {la:.2}, tame {lb:.2}; stack {:.0} dB louder; steepest step {:.2}", 20.0 * (dsp::rms(&a) / dsp::rms(&b)).log10(), step(&a));
+    println!("one cycle and the next: raw {la:.2}, tame {lb:.2}; pipe {:.0} dB louder; steepest step {:.2}", 20.0 * (dsp::rms(&a) / dsp::rms(&b)).log10(), step(&a));
     assert!(la < 0.92 && lb > 0.97, "uneven against even");
     assert!(dsp::rms(&a) > 1.5 * dsp::rms(&b), "every firing has more to blow out");
     assert!(step(&a) < 0.4, "no clicks");

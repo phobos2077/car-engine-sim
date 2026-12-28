@@ -209,7 +209,7 @@ export class Scene {
     // joints of the exhaust
     this.nodes.forEach((p, i) => paint(this.ball, M.move(p, [.052, .052, .052]), this.jointColor(f.node(i))));
     // loose shield on the stack, its gap drawn 40 times as wide
-    const op = E.exhaust.pipes.find(p => p.to.startsWith('open:')), end = E.place[op.to.slice(5)]; if (Math.abs(end.pos[0]) > .8) paint(this.box, M.move([end.pos[0] - .075 - 40 * Math.min(.002, Math.max(0, s.shield_gap)), 1.15, end.pos[2]], [.004, .55, .11]), [.50, .42, .36], 1, [.6, .4, .2].map(x => x * Math.min(1, this.metal.rattle * 6)));
+    const op = E.exhaust.pipes.find(p => p.to.startsWith('open:')), end = E.place[op.to.slice(5)]; if (end.pos[1] > 1.2) paint(this.box, M.move([end.pos[0] - .075 - 40 * Math.min(.002, Math.max(0, s.shield_gap)), 1.15, end.pos[2]], [.004, .55, .11]), [.50, .42, .36], 1, [.6, .4, .2].map(x => x * Math.min(1, this.metal.rattle * 6)));
 
     // pipes: far half solid, near half as glass, so that one looks into them
     use(this.tube); gl.uniform1i(this.tube.u.cells, 0); gl.uniform1i(this.tube.u.show, this.show.kind); gl.uniform1f(this.tube.u.swell, .28); gl.uniform1f(this.tube.u.front, 0);

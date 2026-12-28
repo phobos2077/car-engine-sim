@@ -109,6 +109,8 @@ What it took: a pipe for each bank (both banks into one stack iron out the cross
 
 In the driver's seat a pipe is also heard through floor and tunnel (`place.<mouth>.floor`), otherwise everything comes in at the window beside the driver and the sound leans to the left; `cabin_gain` sets the way through the windows. Both are chosen.
 
+Since 2026-12-28 its pipes follow the car's 3D model: both end below the right sill, 2.7 and 2.2 m from the collectors, 65 mm inside, each with a small straight-through silencer (perforated pipe in 118 mm of packing, 0.48 m). The table above was measured before that, with a tall stack on the left and a pipe to the rear, both without silencers. The car's body does not shade the pipes for a listener on the left; `gain` 0.7 for both is chosen.
+
 `ear.rs`: a loud engine played quietly loses its bass; `heard` keeps the loudness of every band (ISO 226:2003). Only for the `inside` loops, if the engine has `loops.inside_range`.
 
 ## Loops for games

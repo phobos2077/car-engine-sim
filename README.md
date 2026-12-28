@@ -15,7 +15,7 @@ There is also a [version that runs entirely in the browser](https://phobos2077.g
 ## Engines
 
 Choose one in the list of engines on the page:
-- **Raw fastback** (default): 6.5 l V8 with a pipe for each bank and no silencer, a lumpy idle.
+- **Raw fastback** (default): 6.5 l V8 with a pipe for each bank, both ending below the right sill, and small straight-through silencers; a lumpy idle.
 - Rusty fastback: the same engine with both banks blowing into one stack; even and tame.
 - Check engine: stock 7 l V8 with silencers, for comparison with recordings.
 
