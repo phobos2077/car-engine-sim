@@ -50,10 +50,10 @@ M N L R V Z ZH B D G, voiceless F S SH X (as in "loch") H P T K. Each is a few n
 - **V, Z, L and others at the start of a word**: the folds close first, then the breath comes, and the sound is timed from the voice, about 0.1 s later. With the breath first VA begins as FA. V itself has only a weak hiss, 20 to 30 dB below the vowel.
 - **B, D, G**: shut with the folds together. The throat gives way (`swell`), so the voice hums on until the pressures are equal.
 - **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added. On its way shut a stop is given no hiss, as none is heard in recordings.
-- **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice.
+- **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice. The lips of U and O are as narrow as the slit itself and would swallow the hiss, so they part while S, SH, Z, ZH, T or D lasts (`lips`: least opening in cm2, chosen so that SH and CH between U and U are about as loud from 2 to 4 kHz as between A and A; before, 20 dB were missing and they sounded like F).
 - **R**: the tip of the tongue beats 22 times per second, two or three beats, gaps of about 25 ms and 25 to 30 dB as in the reference. The beat is given, it does not come from the breath.
 
-`speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. There is no dictionary, so without accents all vowels are equal. Words flow into each other up to a comma or stop, and sentences are faster than single words.
+`speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. About 200 common words (это, когда, хорошо) are known with their stress; in others without an accent all vowels are equal. A consonant before Е is soft: the tongue passes through I, and this Е is a quarter of the way from Э to I. Words flow into each other up to a comma or stop, and sentences are faster than single words.
 
 Compared with the Qwen3-TTS voices (`tools/voice_refs.py` makes the vowels):
 
@@ -75,6 +75,8 @@ In the choice every word's own likelihood is taken out; without that it is 19 an
 - `bpm`; `low`: the lowest note against the voice's own pitch, `sings` in the voice's file moves all songs for it; `pause`: seconds the beat waits for a breath; `scoop`, `fall`: half tones by which notes are reached from below and left downwards; `chorus`: how many lines the verse has.
 
 **Words.** Paste the whole text: a line of text goes to a line of the melody, one syllable to a note, vowels on the beat. With too few syllables short notes are slurred, with too many long ones split, so that a line never moves the next. "Припев" or "Chorus" above a part names it; written once it is sung after every verse. The longest note of a word has its stress, a written О elsewhere is an A. All in one line runs on over the melody, one syllable alone is sung on all notes. The page keeps the words in the browser; for the command line use `--words text.txt`, or put them beside the song (`phrases/anthem_ussr.txt`).
+
+**Breath.** The singer breathes at the commas and in the rests. Before the voice starts and between two words the lungs are compared with what comes until the next breath, at the rate the voice has lately used air. If there is too little the words wait, usually 0.1 to 0.2 s, up to 0.9 s for loud singing; nothing is left out, the song only gets later.
 
 The singer knows how the own folds answer at every pitch (`practised`) and corrects the rest by ear once the pitch has stopped sliding. Held notes get a small vibrato.
 
@@ -104,6 +106,8 @@ Above about 400 Hz the woman's folds jump, hence her lower key.
 | M: mouth silent, nose sounds; P: both silent, then voice again | 40 dB below the vowel and more |
 | S sharper than SH, both sharper than L | yes, both voices |
 | Hum of M and N low, L not; voice before the mouth opens in VA, LA, MA, NA, ZA; R beats at least twice | yes, both voices |
+| Forty seconds without a comma, loud, both voices | breaths between words, each under 1.3 s, all 40 words sung |
+| SH, CH between U and U, O and O against A and A, 2 to 4 kHz | at most 9 dB weaker |
 | The anthem twice: highest, lowest, last note, air for all of it | within 3, 5 and 2 %, never empty |
 | All 18 consonants after and before all five vowels, both voices, both grids | no break, voice to the end |
 | 60 wild orders in a row, both voices, both grids | no break |
@@ -119,7 +123,7 @@ Calculated in the picture: pressures (colour), widths of throat and mouth and so
 - One dimension: no cross modes, so above about 5 kHz only the general level is meaningful.
 - Chosen, not derived: damping of the tissue and how it grows, impact stiffness, strength of the hiss, the share heard through the skin (0.3), `effort` (more breath for narrow vowels), size of the unrest.
 - The folds move sideways only; no ventricle or false folds in the flow.
-- The tongue moves in a straight line from shape to shape. L has no way round its sides, R beats by order, not by itself. The woman's M is close to her N. Between U and U, or I and I, the voiced hisses Z and ZH nearly vanish.
+- The tongue moves in a straight line from shape to shape. L has no way round its sides, R beats by order, not by itself. The woman's M is close to her N. Between I and I the voiced hisses Z and ZH nearly vanish, between U and U they are weak.
 - Chosen for the consonants: strength and corner of each hiss (fitted to the reference after A), how long each lasts, how much the throat gives way.
 - A high I or U, whose first resonance lies at the pitch, can make the voice jump, as it does with untrained singers.
 

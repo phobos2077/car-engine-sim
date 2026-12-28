@@ -238,6 +238,43 @@ fn letters_are_read_as_written() {
     assert!(engine_sim::voice::say(&data("man"), " .", &Json::obj(vec![]), 0.0, 2, 1).is_err());
 }
 
+#[test]
+fn words_wait_for_the_breath() {
+    // forty seconds without a place to breathe, sung loudly: the singer stops between two words, quickly, and leaves none out
+    let song = Json::parse(&format!("{{\"bpm\": 60, \"notes\": \"{}\"}}", vec!["C4"; 40].join(" "))).unwrap();
+    let text = (0..40).map(|k| ["ма", "ла", "на", "ра"][k % 4]).collect::<Vec<_>>().join(" ");
+    std::thread::scope(|s| for who in ["man", "woman"] { let (song, text) = (&song, &text); s.spawn(move || {
+        let mut v = Voice::new(&data(who), 2, 1).unwrap();
+        v.wish.breathe = true;
+        v.wish.push *= 1.6;
+        v.sing(song, text).unwrap();
+        let (mut said, mut breaths, mut long, mut secs) = (vec![], 0, 0.0f64, 0.0);
+        let mut left = v.left();
+        while v.left() > 0.0 {
+            v.block(480);
+            assert!(v.air > 2.4e-4, "{who} runs out of air");
+            if !v.saying.is_empty() && said.last() != Some(&v.saying) { said.push(v.saying.clone()); }
+            // while the words wait, their end comes no nearer
+            if left - v.left() < 0.005 { if secs == 0.0 { breaths += 1; } secs += 0.01; long = long.max(secs); } else { secs = 0.0; }
+            left = v.left();
+        }
+        assert_eq!(said.len(), 40, "{who}");
+        assert!((1..=8).contains(&breaths) && long < 1.3, "{who}: {breaths} breaths, the longest {long:.2} s");
+    }); });
+}
+
+#[test]
+fn round_lips_do_not_swallow_the_hiss() {
+    // SH and CH between or before U and O against the same with A: 2 to 4 kHz, where they are told from F
+    for who in ["man", "woman"] {
+        let loud = |t: &str| { let x = whole(&spoken(who, t, 4)); x[9600..].chunks(1440).filter(|c| band(c, 1500.0, 9000.0) > band(c, 80.0, 900.0)).map(|c| band(c, 2000.0, 4000.0)).fold(-99.0, f64::max) };
+        for (round, open) in [("УШУ", "АША"), ("УЧУ", "АЧА"), ("ОЧО", "АЧА")] {
+            let (r, o) = (loud(round), loud(open));
+            assert!(r > o - 9.0, "{who}: {round} {r:.0} dB, {open} {o:.0} dB");
+        }
+    }
+}
+
 /// Energy (dB) between two frequencies.
 fn band(x: &[f32], from: f64, to: f64) -> f64 {
     let n = 8192;

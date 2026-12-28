@@ -13,6 +13,8 @@ pub struct Sound {
     pub nose: f64, pub gap: f64,
     /// strength of the hiss and where the jet hits teeth or lips
     pub hiss: f64, pub hits: f64,
+    /// least area (m2) towards the lips while it lasts, however round the vowel beside it; 0 = as the vowel
+    pub lips: f64,
     /// highest corner of that hiss (Hz): thin sharp jets hiss higher than wide soft ones
     pub tone: f64,
     /// beats per second of a rolled sound, 0 = held
@@ -40,7 +42,7 @@ pub fn sounds(j: &Json) -> Result<Vec<Sound>, String> {
     m.iter().map(|(n, c)| {
         let s = Sound {
             name: n.clone(), at: c.f_or("at", 1.0), area: c.f_or("area", 0.0) * 1e-4, range: c.f_or("range", 0.1), skew: c.f_or("skew", 1.0), much: c.f_or("much", 1.0),
-            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), tone: c.f_or("tone", 6000.0).max(600.0), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
+            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), lips: c.f_or("lips", 0.0).clamp(0.0, 6.0) * 1e-4, tone: c.f_or("tone", 6000.0).max(600.0), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
         };
         if (0.1..=1.0).contains(&s.at) && s.range > 0.005 && s.skew > 0.0 && (0.0..3.0).contains(&s.much) && s.tau > 1e-3 { Ok(s) } else { Err(format!("consonant {n} cannot be formed")) }
     }).collect()
@@ -51,28 +53,48 @@ pub fn sounds(j: &Json) -> Result<Vec<Sound>, String> {
 /// `Sway`: vibrato of a held note.
 pub enum Order { On(bool), Vowel(String), Close(Option<String>), Apart(f64), Tune(f64), Show(String), Breathe, Ready, Sway(f64) }
 
-/// How a vowel is said. `Open`: a written О that is said O or A, but the stress is not known.
+/// How a vowel is said. `Soft`: the I that a soft consonant leaves before Е, only passed through. `Open`: a written О that is said O or A, but the stress is not known.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Way { Short, Plain, Strong, Weak, Open }
+enum Way { Short, Soft, Plain, Strong, Weak, Open }
 #[derive(Clone)]
 enum Part { Vowel(String, Way), Close(Sound) }
-impl Part { fn full(&self) -> bool { matches!(self, Part::Vowel(_, w) if *w != Way::Short) } }
+impl Part { fn full(&self) -> bool { matches!(self, Part::Vowel(_, w) if !matches!(w, Way::Short | Way::Soft)) } }
 /// `name`: as written, for the page; `pause`: a stop or comma after it.
 struct Word { name: String, parts: Vec<Part>, pause: bool }
 
+/// How long the tongue stays high after a soft consonant before Е (s).
+const SOFT: f64 = 0.065;
 const STRESS: char = '\u{301}';
 const VOICELESS: &str = "ПФКТШСХЦЧЩ";
 const VOWELS: &str = "АОУЭЕИЫЁЮЯ";
+
+/// Where common words have their stress; words that are written alike and stressed apart are left out.
+const KNOWN: &str = "э́то э́тот э́та э́ти э́ту э́той э́том э́тому э́того э́тим э́тих э́тими она́ оно́ они́ его́ ему́ меня́ тебя́ себя́ тебе́ себе́ тобо́й собо́й тобо́ю собо́ю моя́ твоя́ своя́ мои́ твои́ свои́ \
+    моего́ твоего́ своего́ моему́ твоему́ своему́ мое́й твое́й свое́й на́ша ва́ша на́ши ва́ши кото́рый кото́рая кото́рое кото́рые кого́ кому́ чего́ чему́ того́ тому́ одного́ никто́ ничто́ \
+    никого́ ничего́ никому́ сама́ само́ самого́ когда́ тогда́ всегда́ никогда́ куда́ туда́ сюда́ никуда́ отку́да отту́да отсю́да почему́ потому́ поэ́тому что́бы пото́м тепе́рь сейча́с сего́дня \
+    за́втра вчера́ опя́ть сно́ва ско́ро до́лго давно́ уже́ то́лько про́сто мо́жно ну́жно на́до хорошо́ пло́хо мно́го ма́ло немно́го о́чень совсе́м вообще́ коне́чно сли́шком далеко́ высоко́ \
+    глубоко́ бы́стро домо́й обра́тно вокру́г о́коло по́сле пе́ред ме́жду че́рез е́сли и́ли хотя́ пока́ спаси́бо пожа́луйста приве́т оди́н одна́ одно́ одни́ пе́рвый второ́й тре́тий мо́жет могу́ \
+    мо́гут хочу́ хо́чет хоте́л хоте́ла бы́ло бы́ли была́ бу́дет бу́дут зна́ю зна́ет говори́т говорю́ говори́ть сказа́л сказа́ла смотрю́ смо́трит стои́т стою́ люблю́ лю́бит пошла́ большо́й \
+    больша́я хоро́ший хоро́шая до́брый до́брое но́вый но́вая огро́мный огро́мная огро́мное молодо́й родно́й родна́я дорого́й холо́дный холо́дная челове́к вода́ окно́ го́род го́лос доро́га \
+    пого́да со́лнце мо́ре по́ле не́бо у́тро ра́но ве́тер со́рок мину́та рабо́та любо́вь де́ло сло́во ме́сто ле́то молоко́ село́ весна́ зима́ ночно́й го́ры ко́шка соба́ка поэ́т голова́ борода́ \
+    дере́вня мно́ю заче́м";
 
 /// Russian spelling as it is spoken: letters, and which of them is stressed.
 fn russian(w: &str) -> Vec<(char, bool)> {
     let mut v: Vec<(char, bool)> = vec![];
     for c in w.chars() { if c == STRESS { if let Some(l) = v.last_mut() { l.1 = true; } } else { v.push((c, false)); } }
+    if !v.iter().any(|l| l.1) {
+        // (without a В, К or С that leans on it)
+        let from = if v.len() > 2 && v[1].0 == 'Ъ' { 2 } else { 0 };
+        let word: String = v[from..].iter().map(|l| l.0).collect::<String>().to_lowercase();
+        let known = KNOWN.split_whitespace().find(|k| k.chars().filter(|c| *c != STRESS).eq(word.chars()));
+        if let Some(at) = known.and_then(|k| k.chars().position(|c| c == STRESS)) { v[from + at - 1].1 = true; }
+    }
     if !v.iter().any(|l| l.1) { if let Some(l) = v.iter_mut().find(|l| l.0 == 'Ё') { l.1 = true; } }
     // (where, from, to; a dot is a letter that is silent)
     let plain: String = v.iter().map(|l| l.0).collect();
     let as_written = ["МНОГО", "СТРОГО", "ДОРОГО", "УБОГО", "ПОЛОГО", "ОТЛОГО"].iter().any(|x| plain.ends_with(x));
-    for (place, from, to) in [('>', "ТЬСЯ", "Ц..А"), ('>', "ТСЯ", "Ц.А"), ('>', "ОГО", "ОВО"), ('>', "ЕГО", "ЕВО"), ('<', "ЧТО", "ШТО"), (' ', "СТН", "С.Н"), (' ', "ЗДН", "З.Н"), (' ', "ЛНЦ", ".НЦ"), (' ', "ВСТВ", ".СТВ"), (' ', "СЧ", "Щ."), (' ', "ГК", "ХК")] {
+    for (place, from, to) in [('>', "ТЬСЯ", "Ц..А"), ('>', "ТСЯ", "Ц.А"), ('>', "ОГО", "ОВО"), ('>', "ЕГО", "ЕВО"), ('<', "ЧТО", "ШТО"), ('<', "СЕГОДНЯ", "СЕВОДНЯ"), ('<', "КОНЕЧНО", "КОНЕШНО"), (' ', "СТН", "С.Н"), (' ', "ЗДН", "З.Н"), (' ', "ЛНЦ", ".НЦ"), (' ', "ВСТВ", ".СТВ"), (' ', "СЧ", "Щ."), (' ', "ГК", "ХК")] {
         if from == "ОГО" && as_written { continue; }
         let (f, t): (Vec<char>, Vec<char>) = (from.chars().collect(), to.chars().collect());
         let n = f.len();
@@ -119,7 +141,10 @@ fn cyrillic(w: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Part>, S
             'Ы' => say(&mut o, false, "Ы", way),
             'И' => say(&mut o, before == Some('Ь'), if hard { "Ы" } else { "I" }, way),
             // without stress it is nearly an I, but not at the end of a word
-            'Е' => say(&mut o, glide, if way == Way::Weak && !glide && i + 1 < v.len() { if hard { "Ы" } else { "I" } } else { "E" }, way),
+            'Е' => {
+                if !glide && !hard && (way != Way::Weak || i + 1 == v.len()) { o.push(Part::Vowel("I".into(), Way::Soft)); }
+                say(&mut o, glide, if way == Way::Weak && !glide && i + 1 < v.len() { if hard { "Ы" } else { "I" } } else if hard { "E" } else { "Je" }, way)
+            }
             'Ё' => say(&mut o, !before.is_some_and(|b| "ЖШЧЩ".contains(b)), "O", way),
             'Ю' => say(&mut o, !before.is_some_and(|b| "ЖШЧЩ".contains(b)), "U", way),
             'Я' => say(&mut o, !before.is_some_and(|b| "ЖШЧЩЦ".contains(b)), "A", way),
@@ -234,7 +259,7 @@ pub fn orders(text: &str, vowels: &[String], closes: &[Sound], each: f64) -> Res
                     o.push((t, Order::Close(None)));
                     o.push((t, Order::Vowel(v.clone())));
                     let end = Some(k) == last && each == 0.0;
-                    let s = pace * if *way == Way::Short { 0.09 } else if !spoken { long } else {
+                    let s = pace * if *way == Way::Short { 0.09 } else if *way == Way::Soft { SOFT } else if !spoken { long } else {
                         long * match way { Way::Strong => 1.45, Way::Weak => 0.85, _ => 1.0 } * if !end { 1.0 } else if parts.len() < 3 { 2.2 } else if *way == Way::Weak { 1.7 } else { 1.5 }
                     };
                     if spoken { t += s; } else {
@@ -321,7 +346,7 @@ fn syllables(text: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Syll
         let had = w.parts.iter().any(|p| p.full());
         for p in w.parts {
             match p {
-                Part::Vowel(v, way) if way != Way::Short => all.push(Syllable { word: Some(std::mem::take(&mut name)).filter(|w| !w.is_empty()), of, before: std::mem::take(&mut before), vowel: v, open: way == Way::Open, after: vec![] }),
+                Part::Vowel(v, way) if !matches!(way, Way::Short | Way::Soft) => all.push(Syllable { word: Some(std::mem::take(&mut name)).filter(|w| !w.is_empty()), of, before: std::mem::take(&mut before), vowel: v, open: way == Way::Open, after: vec![] }),
                 p => before.push(p),
             }
         }
@@ -409,7 +434,8 @@ pub fn sing(song: &Json, words: &str, low: f64, vowels: &[String], closes: &[Sou
     let mut pairs: Vec<(Note, Option<Syllable>)> = vec![];
     let run = |pairs: &mut Vec<(Note, Option<Syllable>)>, notes: &[Note], text: Vec<Syllable>| {
         let mut text = text.into_iter().peekable();
-        while text.peek().is_some() { for n in notes { if text.peek().is_none() { break; } let s = if n.rest { None } else { text.next() }; pairs.push((n.clone(), s)); } }
+        // (the rest at the end of a line belongs to it)
+        while text.peek().is_some() { for n in notes { if text.peek().is_none() && !n.rest { break; } let s = if n.rest { None } else { text.next() }; pairs.push((n.clone(), s)); } }
     };
     if let Some(v) = verses(words, verse, lines.len()) {
         let mut of = 0;
@@ -437,7 +463,7 @@ pub fn sing(song: &Json, words: &str, low: f64, vowels: &[String], closes: &[Sou
     for (n, s) in &pairs { if let Some(s) = s { let m = most.entry(s.of).or_insert(0.0f64); *m = m.max(n.beats()); } }
     for (n, s) in &mut pairs { if let Some(s) = s { if s.open && n.beats() < most[&s.of] - 1e-9 { s.vowel = "A".into(); } } }
 
-    let secs = |p: &Part| match p { Part::Close(s) => s.secs * 0.85, Part::Vowel(..) => 0.07 };
+    let secs = |p: &Part| match p { Part::Close(s) => s.secs * 0.85, Part::Vowel(_, Way::Soft) => SOFT, Part::Vowel(..) => 0.07 };
     let voiced = |p: Option<&Part>| !matches!(p, Some(Part::Close(s)) if s.gap >= 5e-4);
     // all notes with a syllable, and when they start
     let mut plan = vec![];
@@ -531,13 +557,13 @@ mod tests {
     fn sounds_of(w: &str) -> String {
         let j = Json::parse(include_str!("../voices/man.json")).unwrap();
         let v: Vec<String> = ["A", "E", "I", "O", "U", "neutral"].map(String::from).to_vec();
-        read(w, &v, &sounds(&j).unwrap()).unwrap().iter().map(|w| w.parts.iter().map(|p| match p { Part::Vowel(_, Way::Short) => "Y".into(), Part::Vowel(v, Way::Open) => format!("{v}?"), Part::Vowel(v, _) => v.clone(), Part::Close(s) => s.name.clone() }).collect::<Vec<_>>().join(" ") + if w.pause { "," } else { "" }).collect::<Vec<_>>().join(" | ")
+        read(w, &v, &sounds(&j).unwrap()).unwrap().iter().map(|w| w.parts.iter().map(|p| match p { Part::Vowel(_, Way::Short) => "Y".into(), Part::Vowel(_, Way::Soft) => "'".into(), Part::Vowel(v, Way::Open) => format!("{v}?"), Part::Vowel(v, _) => v.clone(), Part::Close(s) => s.name.clone() }).collect::<Vec<_>>().join(" ") + if w.pause { "," } else { "" }).collect::<Vec<_>>().join(" | ")
     }
     #[test]
     fn russian_is_read_as_spoken() {
-        for (w, s) in [("мама", "M A M A"), ("го\u{301}род", "G O R A T"), ("вода\u{301}", "V A D A"), ("вода", "V O? D A"), ("ёж", "Y O SH"), ("счастье", "SH A S T Y E"), ("моего", "M O? Y E V O?"), ("много", "M N O? G O?"),
-            ("лодка", "L O? T K A"), ("просьба", "P R O? Z B A"), ("учится", "U T SH I T S A"), ("что", "SH T O"), ("жена\u{301}", "ZH Ы N A"), ("солнце", "S O? N T S E"), ("в лесу\u{301}, к дому", "V L I S U, | G D O? M U"), ("Ж=жэ", "ZH E"),
-            ("шесть", "SH E S T"), ("chat cat", "T SH A T | K A T"), ("да - нет", "D A, | N E T"), ("мы\nон", "M Ы, | O N"), ("объём", "A B Y O M"), ("la-la", "L A L A")] {
+        for (w, s) in [("мама", "M A M A"), ("го\u{301}род", "G O R A T"), ("вода\u{301}", "V A D A"), ("нора", "N O? R A"), ("ёж", "Y O SH"), ("счастье", "SH A S T Y Je"), ("моего", "M A Y Je V O"), ("много", "M N O G A"),
+            ("лодка", "L O? T K A"), ("просьба", "P R O? Z B A"), ("учится", "U T SH I T S A"), ("что", "SH T O"), ("жена\u{301}", "ZH Ы N A"), ("солнце", "S O N T S E"), ("в лесу\u{301}, к дому", "V L I S U, | G D O? M U"), ("Ж=жэ", "ZH E"),
+            ("шесть", "SH E S T"), ("дворе\u{301}", "D V A R ' Je"), ("мо\u{301}ре", "M O R ' Je"), ("нет, это", "N ' Je T, | E T A"), ("chat cat", "T SH A T | K A T"), ("да - нет", "D A, | N ' Je T"), ("мы\nон", "M Ы, | O N"), ("объём", "A B Y O M"), ("в этом", "V E T A M"), ("сегодня хорошо", "S I V O D N Y A | X A R A SH O"), ("электричка", "E L ' Je K T R I T SH K A"), ("la-la", "L A L A")] {
             assert_eq!(sounds_of(w).trim_end_matches(','), s, "{w}");
         }
     }
@@ -579,6 +605,19 @@ mod tests {
         // the notes begin at 0.6 and 1.6 s
         assert!((at(0.58) - 2f64.powf(-3.0 / 12.0)).abs() < 1e-6 && (at(0.9) - 1.0).abs() < 1e-6);
         assert!(at(1.54) < 0.85 && (at(1.9) - 1.0).abs() < 1e-6 && at(2.58) < 0.81);
+    }
+    #[test]
+    fn rests_between_lines_are_kept() {
+        let j = Json::parse(include_str!("../voices/man.json")).unwrap();
+        let song = Json::parse(r#"{"bpm": 60, "pause": 0, "notes": "C4 C4 C4/2 -/3 , | D4 D4 D4/2 -/3 ,"}"#).unwrap();
+        let v: Vec<String> = ["A", "E", "I", "O", "U", "neutral"].map(String::from).to_vec();
+        for (words, breaths) in [("ля ля ля\nля ля ля\nля ля ля", 2), ("ля ля ля ля ля ля", 1), ("ля ля\nля ля ля ля", 1)] {
+            let o = sing(&song, words, 1.0, &v, &sounds(&j).unwrap()).unwrap();
+            let at = |on: bool| o.iter().filter(|x| matches!(x.1, Order::On(b) if b == on)).map(|x| x.0).collect::<Vec<_>>();
+            let (on, off) = (at(true), at(false));
+            assert_eq!((on.len(), off.len()), (breaths + 1, breaths + 1), "{words}");
+            for k in 0..breaths { assert!((2.7..3.8).contains(&(on[k + 1] - off[k])), "{words}: rest of {} s", on[k + 1] - off[k]); }
+        }
     }
     #[test]
     fn lines_fit_their_notes() {
