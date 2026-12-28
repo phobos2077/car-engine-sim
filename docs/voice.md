@@ -1,6 +1,6 @@
 # The voice
 
-A human voice calculated from the body: lungs, windpipe, vocal folds, throat, mouth, nose. No recording is played and no pulse or filter is drawn; pitch, timbre and breath noise come out of the calculation. The page **Voice** shows it in 3D; `engine_sim voice "A O U E I"` writes a WAV.
+A human voice calculated from the body: lungs, windpipe, vocal folds, throat, mouth, nose. No recording is played and no pulse or filter is drawn; pitch, timbre and breath noise come out of the calculation. The page **Voice** shows it in 3D; `engine_sim voice "MAMA"` writes a WAV.
 
 It uses the engine's way of working (one-dimensional pipes, boundary layer from four relaxations, turbulence by Strouhal number, data in JSON) with solvers of its own, because the waves in a throat are small enough to be linear, and its walls and its valve are soft.
 
@@ -20,6 +20,7 @@ It uses the engine's way of working (one-dimensional pipes, boundary layer from 
 | Air in the glottis | Bernoulli with separation behind the narrowest place, inertia, friction between close walls; pushes on every slice | `folds.rs` |
 | Hiss | force of the jet on what stands in its way, above a Reynolds number of 700; the same at the narrowest place of the mouth above 1500 | `voice.rs` |
 | Lips, nostrils | resistance and inertance in parallel (Flanagan); from about 600 Hz up the head throws the sound forward; a share of what the walls do is heard through the skin | `voice.rs` |
+| Consonants | a narrow place laid over the vowel's shape, down to nothing; behind it a jet that loses its speed (Bernoulli) and rubs in the slit, and hisses where it hits teeth or lips | `speech.rs`, `voice.rs` |
 | Unrest | slow random twitches of the muscles, heartbeat | `voice.rs` |
 | Pitch | a singer's way: the muscles are set for the wished pitch and corrected by what is heard, not before 0.1 s | `voice.rs` |
 
@@ -41,6 +42,29 @@ References: vowels held by voices of Qwen3-TTS (`tools/voice_refs.py`), compared
 
 The woman's A was fitted between the reference's held and short vowels and to usual values, hence the distance. The reference itself scatters by 5 to 10 % between takes, and at a woman's pitch a formant can only be read to about half the pitch. Mean difference of the smoothed spectra from 100 Hz to 8 kHz: 4.6 to 6.5 dB for the man, 4.5 to 10.6 dB for the woman (largest: A, where the reference has more bass).
 
+## Consonants
+
+M N L R V Z ZH B D G, voiceless F S SH X (as in "loch") H P T K. Each is a few numbers under `consonants` in `voices/*.json`: place, opening left, length of the narrowing, soft palate, how far the folds part, how long. Places and lengths began as Story's fits to pictures of an adult's mouth (2005, table I); S, SH and K lie further back or move, after the comparison below. The vowel stays underneath: while the lips are shut the tongue is already on its way to the next vowel, and K and G shut further forward before I than before U.
+
+- **M, N**: mouth shut, soft palate open; the sound leaves by the nose.
+- **B, D, G**: shut with the folds together. The throat gives way (`swell`), so the voice hums on until the pressures are equal.
+- **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added.
+- **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice.
+- **R**: one tap of the tip of the tongue, not a rolled R.
+
+`speech.rs` turns letters, Latin or Russian, into orders with times: pronunciation is as written (SH, ZH, CH, Y), melody falls slowly over a word, words are apart. It is no speech synthesis from text: no stress, no spelling rules.
+
+Compared with the Qwen3-TTS voices (`tools/voice_refs.py` makes the vowels):
+
+| | Reference | Simulated |
+|---|---|---|
+| Hiss above 2 kHz against the vowel A, man: S, SH, F, X, Z, ZH | -8, -6, -22, -22, -10, -10 dB | -7, -6, -22, -22, -10, -11 dB |
+| the same, woman | -8, -2, -17, -18, -11, -6 dB | -4, -3, -21, -18, -15, -16 dB |
+| 24 English words, a recogniser (Whisper small.en) chooses the likeliest of the 24 | 23 man, 24 woman | 21 man, 21 woman |
+| the same words, the recogniser writes down what it hears | 16 man, 17 woman | 5 man, 4 woman |
+
+In the choice every word's own likelihood is taken out; without that it is 15 and 16 for the simulation. Written down freely most words come out as neighbours ("sheep" for ship, "take it" for ticket, "toffee" for coffee): K is taken for T or P, N between vowels for L. With a hint which words are possible it is mostly right, without one mostly not.
+
 ## Checks (`tests/voice.rs`)
 
 | Check | Result |
@@ -53,11 +77,14 @@ The woman's A was fitted between the reference's held and short vowels and to us
 | Pitch, 90 to 210 Hz and 165 to 380 Hz | within 6 % |
 | Man: mean flow, greatest flow, loudness at 1 m | about 170 ml/s, 375 ml/s, 65 dB on A |
 | Woman | about 85 ml/s, 160 ml/s, 59 dB on A |
+| M: mouth silent, nose sounds; P: both silent, then voice again | 40 dB below the vowel and more |
+| S sharper than SH, both sharper than L | yes, both voices |
+| All 18 consonants after and before all five vowels, both voices, both grids | no break, voice to the end |
 | 60 wild orders in a row, both voices, both grids | no break |
 
 ## Page
 
-`web/voice.html`, `voice.js` (orders, sound), `body.js` (WebGL 2, same helpers as the engine). The page asks for the next piece of sound about 0.1 s ahead and shows what is being heard. At full speed the folds are shown as under a stroboscope: one swing, stretched. Slow motion (1/20 to 1/2000) shows every moment, silently.
+`web/voice.html`, `voice.js` (orders, sound), `body.js` (WebGL 2, same helpers as the engine). The page asks for the next piece of sound about 0.1 s ahead and shows what is being heard. At full speed the folds are shown as under a stroboscope: one swing, stretched. Consonants can be held (button or key) and open into the vowel when let go; the box **Words** says what is written, through the same orders as the command line. Slow motion (1/20 to 1/2000) shows every moment, silently.
 
 Calculated in the picture: pressures (colour), widths of throat and mouth and so the tongue, edges of the folds, breath, waves outside. Drawn: skin, bones, cartilage, how the airways lie, the jaw's angle, the side to side width of the mouth. The waves pass the body as if it were not there.
 
@@ -66,7 +93,8 @@ Calculated in the picture: pressures (colour), widths of throat and mouth and so
 - One dimension: no cross modes, so above about 5 kHz only the general level is meaningful.
 - Chosen, not derived: damping of the tissue and how it grows, impact stiffness, strength of the hiss, the share heard through the skin (0.3), `effort` (more breath for narrow vowels), size of the unrest.
 - The folds move sideways only; no ventricle or false folds in the flow.
-- Vowels only. The nose works (try the soft palate), but there are no consonants, and the tongue moves in a straight line from shape to shape.
+- The tongue moves in a straight line from shape to shape. L has no way round its sides, R is one tap, the nose has no sinuses; N is the weakest of the hums. Between U and U, or I and I, the voiced hisses Z and ZH nearly vanish.
+- Chosen for the consonants: strength and corner of each hiss (fitted to the reference after A), how long each lasts, how much the throat gives way.
 - A high I or U, whose first resonance lies at the pitch, can make the voice jump, as it does with untrained singers.
 
 ## Own voice

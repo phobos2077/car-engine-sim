@@ -14,7 +14,7 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   shots <recipe.json> [--out dir]    gunshots for games, as the recipe lists them -> out/shots/ (keys: docs/model.md 'Shots for games')
   shots --gun m16 --place street     one shot; also with a recipe, then for all its files: --from x,y,z --ear x,y,z (from the muzzle)
                                      --secs s --level dB --file name --set gun.barrel=0.4 --set place.secs=2
-  voice 'A O U E I'                   a human voice; letters in one word glide: AOUEI -> out/voice.wav
+  voice 'MAMA ZIMA'                   a human voice, Latin or Russian letters as they sound: SH, ZH, X -> out/voice.wav
                                      --voice man|woman|file --out file.wav --each s --set pitch=140 (push, gap, body, nose, vibrato, unrest)
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
   export                             writes the built-in engines, scenarios, environments and guns as files to change
@@ -137,13 +137,13 @@ fn cli() -> Result<(), String> {
         }
         Some("voice") => {
             let j = files::load("voices", &opt("--voice").unwrap_or("man".into()))?;
-            let text = a.get(1).filter(|t| !t.starts_with("--")).ok_or("which vowels? e.g. voice \"A O U E I\"")?;
+            let text = a.get(1).filter(|t| !t.starts_with("--")).ok_or("which words? e.g. voice \"MAMA\"")?;
             let mut set = Json::obj(vec![]);
             for (i, _) in a.iter().enumerate().filter(|x| x.1 == "--set") {
                 let (k, v) = a.get(i + 1).and_then(|s| s.split_once('=')).ok_or("--set needs name=value")?;
                 set.set(k, Json::parse(v)?)?;
             }
-            let each = opt("--each").map_or(Ok(0.9), |s| s.parse::<f64>()).map_err(|_| "--each: seconds")?.clamp(0.1, 20.0);
+            let each = opt("--each").map_or(Ok(0.0), |s| s.parse::<f64>()).map_err(|_| "--each: seconds")?.clamp(0.0, 20.0);
             let x = voice::say(&j, text, &set, each, g.over, seed)?;
             let m: Vec<f32> = (0..x[0].len()).map(|i| x[0][i] + x[1][i] + x[2][i]).collect();
             let out = opt("--out").unwrap_or("out/voice.wav".into());

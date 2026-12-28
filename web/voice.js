@@ -9,7 +9,8 @@ let body; try { body = new Body($('#view')); } catch (e) { note(`No 3D picture: 
 
 // ---- the voice: asked for piece by piece, a little ahead of what is heard
 let voices = [], voice, id = 0, busy = false, made = 0, now = 0, speed = 1, quiet = 0, broken = false, epoch = 0;
-const wish = { on: false, shape: { A: 1 }, pitch: 110, push: 600, gap: 0, body: .25, nose: 0, vibrato: 0, unrest: 1, breathe: true };
+const wish = { on: false, shape: { A: 1 }, pitch: 110, push: 600, gap: 0, body: .25, nose: 0, vibrato: 0, unrest: 1, breathe: true, close: null };
+let text = null, talk = false, hush = false; // words to say, being said (then the program moves the mouth), to be broken off
 let plan = []; // orders to come: [sample, wish]
 let film = [], state = null, past = new Float32Array(FS * 30), wrote = 0;
 let ctx, out, dry, wet, conv, heardFrom = 0; // sample 0 of the voice plays at this time of the audio clock
@@ -33,27 +34,29 @@ async function ask() {
   if (live && !ctx) return;
   if (made - now > lead) return;
   // nobody speaks and the breath is back: rest
-  if (live && !wish.on && !plan.length && quiet > FS * .6 && state && state.air > voice.airways.air * 990) { now = made; return; }
+  if (live && !wish.on && !plan.length && !talk && quiet > FS * .6 && state && state.air > voice.airways.air * 990) { now = made; return; }
   busy = true; const mine = epoch;
   try {
     const n = live ? 1200 : clamp(Math.ceil(speed * FS * .05), 12, 1200), every = live ? 6 : Math.max(1, Math.round(speed * FS / 90));
     while (plan.length && plan[0][0] <= made) Object.assign(wish, plan.shift()[1]), shown();
-    const q = id ? { id } : { voice, over: inBrowser ? 2 : 4 }, b = await link.voice({ ...q, wish: { ...wish, gap: wish.gap }, n, film: every });
+    const q = id ? { id } : { voice, over: inBrowser ? 2 : 4 }, w = { ...wish }, more = {}; if (hush) { more.hush = 1; hush = false; } const asked = text; if (asked) { more.say = asked; text = null; }
+    if (talk) for (const k of ['on', 'shape', 'close']) delete w[k];
+    const b = await link.voice({ ...q, wish: w, ...more, n, film: every });
     if (mine !== epoch) return;
-    const h = new DataView(b).getUint32(0, true), s = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, h))), at = Math.ceil((4 + h) / 4) * 4, x = new Float32Array(b, at); id = s.id; state = s; s.air = +s.air;
+    const h = new DataView(b).getUint32(0, true), s = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, h))), at = Math.ceil((4 + h) / 4) * 4, x = new Float32Array(b, at); id = s.id; state = s; if (talk && !text && !(s.left > 0)) talk = false; s.air = +s.air;
     const P = s.picture, k0 = 3 * n; for (let i = 0, m = Math.floor((x.length - k0) / P); i < m; i++) film.push({ at: made + (i + 1) * every, s, x: x.subarray(k0 + i * P, k0 + (i + 1) * P) });
     while (film.length > 1500) film.splice(0, 500);
     if (body) body.hear(made, x.subarray(0, k0), n);
     const m = new Float32Array(n); let top = 0; for (let i = 0; i < n; i++) { m[i] = x[i] + x[n + i] + x[2 * n + i]; top = Math.max(top, Math.abs(m[i])); past[(wrote + i) % past.length] = m[i]; } wrote += n;
-    quiet = wish.on || top > 2e-3 ? 0 : quiet + n;
+    quiet = wish.on || talk || top > 2e-3 ? 0 : quiet + n;
     if (live) { const a = ctx.createBufferSource(), c = ctx.createBuffer(1, n, FS); c.copyToChannel(m, 0); a.buffer = c; let t = heardFrom + made / FS; if (t < ctx.currentTime + .005) { heardFrom += ctx.currentTime + .05 - t; t = heardFrom + made / FS; } a.connect(dry); a.connect(conv); a.start(t); }
     made += n;
-  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
+  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch && /no sound|nothing to say|too long/.test(e.message)) { talk = false; note(e.message); } else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
   clock(); ask(); // until there is enough ahead, however slow the picture is
 }
 const clock = () => { if (speed === 1 && ctx) now = clamp((ctx.currentTime - (ctx.outputLatency || 0) - heardFrom) * FS, 0, made); };
 setInterval(() => { if (speed === 1) { clock(); ask(); } }, 15);
-function restart() { epoch++; id = 0; made = now = wrote = 0; film = []; plan = []; quiet = 0; broken = false; state = null; note(''); if (ctx) heardFrom = ctx.currentTime + .08; }
+function restart() { epoch++; id = 0; made = now = wrote = 0; film = []; plan = []; text = null; talk = hush = false; wish.close = null; quiet = 0; broken = false; state = null; note(''); if (ctx) heardFrom = ctx.currentTime + .08; }
 
 // ---- what is shown: in slow motion the moment itself; at full speed one swing of the folds, stretched, as doctors see it with a flashing light
 let phase = 0, last = performance.now();
@@ -88,7 +91,7 @@ function plots(f) {
   { const [g, w, h] = paper($('#tone')), n = 4096, re = new Float64Array(n), im = new Float64Array(n), end = Math.min(wrote, Math.round(wrote - (made - now))); if (end > n) for (let i = 0; i < n; i++) re[i] = past[(end - n + i) % past.length] * (.5 - .5 * Math.cos(2 * Math.PI * i / n)); fft(re, im);
     const m = Math.round(8000 / FS * n), y = v => h - 14 - clamp((v + 8) / 78, 0, 1) * (h - 20); g.fillStyle = '#2e3133'; for (const k of [1, 2, 3, 4, 5, 6, 7]) g.fillRect(k / 8 * w, 0, 1, h - 14); g.fillStyle = '#a2a5a4'; for (const k of [1, 2, 4, 6]) g.fillText(k + ' kHz', k / 8 * w + 3, h - 3);
     g.strokeStyle = '#72cc9e'; g.lineWidth = 1.2; g.beginPath(); for (let i = 1; i < m; i++) { const v = 20 * Math.log10(Math.hypot(re[i], im[i]) * 4 / n / 2.83 / 2e-5 + 1e-9); i > 1 ? g.lineTo(i / m * w, y(v)) : g.moveTo(i / m * w, y(v)); } g.stroke(); }
-  const s = f.s, rows = [['Pitch', s.pitch > 0 && s.on ? `${s.pitch.toFixed(0)} Hz` : 'silent'], ['Pressure in the lungs', `${(s.push / 1000).toFixed(2)} kPa`], ['Air left in the lungs', `${s.air.toFixed(1)} l`], ['Length of the folds', `${(s.folds * 1e3).toFixed(1)} mm`], ['Glottis to lips', `${(s.length * 100).toFixed(1)} cm`]];
+  $('#said').textContent = f.s.saying ?? ''; const s = f.s, rows = [['Pitch', s.pitch > 0 && s.on ? `${s.pitch.toFixed(0)} Hz` : 'silent'], ['Pressure in the lungs', `${(s.push / 1000).toFixed(2)} kPa`], ['Air left in the lungs', `${s.air.toFixed(1)} l`], ['Length of the folds', `${(s.folds * 1e3).toFixed(1)} mm`], ['Glottis to lips', `${(s.length * 100).toFixed(1)} cm`]];
   $('#now tbody').innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join(''); pad();
 }
 let at = null; // where on the map
@@ -103,14 +106,22 @@ function pad() {
 const between = (x, y) => { const S = map(), o = {}; for (const s of S) { const d = Math.hypot(s.x - x, (s.y - y) * .8); o[s.l] = 1 / (d * d + .0008) ** 1.4; } const top = Math.max(...Object.values(o)); for (const k in o) { o[k] /= top; if (o[k] < .03) delete o[k]; } return o; };
 
 // ---- orders
-const held = new Set(); let keep = false, base = null;
+const held = new Set(); let keep = false, base = null, after = 0;
 function shown() { document.querySelectorAll('#vowels button').forEach(b => b.setAttribute('aria-pressed', String(wish.on && (wish.shape[b.textContent] ?? 0) > .5))); for (const k of KNOBS) k.show?.(); }
-function speak(on, shape) { if (on) { sound(); quiet = 0; } plan = []; if (base) { Object.assign(wish, base); base = null; } if (shape) wish.shape = shape; wish.on = on; shown(); }
+function speak(on, shape) { if (on) { sound(); quiet = 0; if (speed === 1 && !broken) note(''); } plan = []; if (talk) { talk = false; text = null; hush = true; } wish.close = null; clearTimeout(after); if (base) { Object.assign(wish, base); base = null; } if (shape) wish.shape = shape; wish.on = on; shown(); }
 const mix = () => Object.fromEntries([...held].map(l => [l, 1]));
 const down = l => { at = null; held.add(l); speak(true, mix()); }, up = l => { if (!held.delete(l)) return; if (held.size) speak(true, mix()); else if (!keep) speak(false); };
 for (const l of LETTERS) { const b = document.createElement('button'); b.textContent = l; b.setAttribute('aria-pressed', 'false'); $('#vowels').append(b); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); down(l); }; b.onpointerup = b.onpointercancel = () => up(l); b.onkeydown = e => { if (e.key === 'Enter' && !e.repeat) down(l); }; b.onkeyup = e => { if (e.key === 'Enter') up(l); }; b.onblur = () => up(l); }
-addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select')) return; const l = e.code.replace('Key', ''); if (LETTERS.includes(l)) { if (!e.repeat) down(l); e.preventDefault(); } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.target.matches('input, canvas')) { wish.pitch = clamp(wish.pitch * 2 ** ((e.key === 'ArrowUp' ? 1 : -1) / 12), ...KNOBS[0].range()); shown(); e.preventDefault(); } });
-addEventListener('keyup', e => up(e.code.replace('Key', ''))); addEventListener('blur', () => { for (const l of [...held]) up(l); });
+// consonants: held = the mouth is shut or narrow, let go = it opens into the vowel
+const CLOSES = ['M', 'N', 'L', 'R', 'V', 'Z', 'ZH', 'B', 'D', 'G', 'F', 'S', 'SH', 'X', 'H', 'P', 'T', 'K'], KEYS = Object.fromEntries(CLOSES.filter(c => c.length === 1).map(c => [c, c]));
+const shut = c => { if (!voice?.consonants?.[c]) return; const go = wish.on; if (!go) speak(true); else clearTimeout(after); wish.close = c; closes(); }, open = c => { if (wish.close !== c) return; wish.close = null; closes(); clearTimeout(after); if (!keep && !held.size) after = setTimeout(() => speak(false), 260); };
+const closes = () => document.querySelectorAll('#closes button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === wish.close)));
+for (const c of CLOSES) { const b = document.createElement('button'); b.textContent = c; b.setAttribute('aria-pressed', 'false'); $('#closes').append(b); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); shut(c); }; b.onpointerup = b.onpointercancel = () => open(c); b.onkeydown = e => { if (e.key === 'Enter' && !e.repeat) shut(c); }; b.onkeyup = e => { if (e.key === 'Enter') open(c); }; b.onblur = () => open(c); }
+const say = t => { speak(false); held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); note(''); if (!t.trim()) return; if (speed === 1) sound(); quiet = 0; hush = false; at = null; text = t; talk = true; };
+$('#words').onsubmit = e => { e.preventDefault(); say($('#text').value); };
+document.querySelectorAll('[data-words]').forEach(b => b.onclick = () => { $('#text').value = b.dataset.words; say(b.dataset.words); });
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select, [type=text]')) return; const l = e.code.replace('Key', ''); if (KEYS[l]) { if (!e.repeat) shut(l); e.preventDefault(); } else if (LETTERS.includes(l)) { if (!e.repeat) down(l); e.preventDefault(); } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.target.matches('input, canvas')) { wish.pitch = clamp(wish.pitch * 2 ** ((e.key === 'ArrowUp' ? 1 : -1) / 12), ...KNOBS[0].range()); shown(); e.preventDefault(); } });
+addEventListener('keyup', e => { const l = e.code.replace('Key', ''); if (KEYS[l]) open(l); else up(l); }); addEventListener('blur', () => { for (const l of [...held]) up(l); });
 $('#keep').onclick = e => { keep = !keep; e.currentTarget.setAttribute('aria-pressed', String(keep)); speak(keep); };
 { const c = $('#pad'), go = e => { const r = c.getBoundingClientRect(); at = [clamp((e.clientX - r.left) / r.width, .03, .97), clamp((e.clientY - r.top) / r.height, .05, .95)]; speak(true, between(...at)); }; c.onpointerdown = e => { c.setPointerCapture(e.pointerId); go(e); }; c.onpointermove = e => { if (c.hasPointerCapture(e.pointerId)) go(e); }; c.onpointerup = c.onpointercancel = () => { if (!keep) speak(false); }; }
 
@@ -144,7 +155,7 @@ $('#save').onclick = () => {
 const press = (g, b) => g.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
 document.querySelectorAll('#looks button').forEach(b => b.onclick = () => { body?.look(b.dataset.v); press($('#looks'), b); });
 document.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { if (body) body.show[i.dataset.s] = i.checked; });
-for (const [t, v] of [['Real time', 1], ['1/20', 1 / 20], ['1/100', 1 / 100], ['1/500', 1 / 500], ['1/2000', 1 / 2000]]) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', String(v === 1)); $('#speeds').append(b); b.onclick = () => { press($('#speeds'), b); speed = v; if (v === 1) { now = made; if (ctx) heardFrom = ctx.currentTime + .08 - made / FS; note(''); } else note('Slow motion is silent. Hold a vowel or use “Keep sounding” to see it at work.'); }; }
+for (const [t, v] of [['Real time', 1], ['1/20', 1 / 20], ['1/100', 1 / 100], ['1/500', 1 / 500], ['1/2000', 1 / 2000]]) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', String(v === 1)); $('#speeds').append(b); b.onclick = () => { press($('#speeds'), b); speed = v; if (v === 1) { now = made; if (ctx) heardFrom = ctx.currentTime + .08 - made / FS; note(''); } else note('Slow motion is silent. Hold a vowel, use “Keep sounding” or let it say a word to see it at work.'); }; }
 $('#vol').oninput = volume; $('#room').onchange = () => { sound(); room(); };
 let rooms = [];
 function choose(i) { voice = voices[i].data; restart(); Object.assign(wish, { on: false, pitch: voice.pitch, push: voice.push, gap: voice.gap ?? 0, body: voice.body ?? .25 }); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); body?.setup(voice); shown(); first(); }
@@ -158,4 +169,4 @@ async function first() { const mine = epoch; try { const b = await link.voice({ 
     choose(0); const b = $('#looks button'); press($('#looks'), b); body?.look('head'); requestAnimationFrame(frame);
   } catch (e) { console.error(e); note('No connection to the simulator.'); }
 })();
-if (location.hash === '#test') window.test = { get state() { return state; }, get film() { return film; }, get made() { return made; }, get now() { return now; }, wish, body, speak };
+if (location.hash === '#test') window.test = { get state() { return state; }, get film() { return film; }, get made() { return made; }, get now() { return now; }, wish, body, speak, say, get talk() { return talk; } };

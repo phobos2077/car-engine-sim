@@ -241,12 +241,19 @@ export class Body {
 
   // specks in the breath; s: -1 = fork of the windpipe, 0 = glottis, 1 = lips, on to 1.6 outside
   blow(f, pv, H) {
-    const { gl } = this, o = new Float32Array(this.gas.length * 4), S = this.way, n = S.length, U = f.flow * 1e-6, [a0, b0] = this.trachea, len = this.voice.wanted.length, down = V.len(V.sub(b0, a0)), At = Math.PI / 4 * this.voice.airways.tubes[0][1] ** 2;
+    const { gl } = this, o = new Float32Array(this.gas.length * 4), S = this.way, n = S.length, closed = [...f.area].findIndex((a, i) => i > n * .3 && a < .01), port = this.voice.nose.at / this.voice.wanted.length, hum = closed >= 0 && f.nose > .1, U = closed >= 0 && !hum ? 0 : f.flow * 1e-6, N = this.noseWay, wide = this.voice.nose.port * 2, [a0, b0] = this.trachea, len = this.voice.wanted.length, down = V.len(V.sub(b0, a0)), At = Math.PI / 4 * this.voice.airways.tubes[0][1] ** 2;
     this.gas.forEach((g, i) => {
       let p, x = Math.cos(g.a) * g.r, y = Math.sin(g.a) * g.r, fade = .8;
+      // the mouth is shut: through the nose, or nowhere
+      if (hum && !g.up && g.s <= 1 && g.s > port && (g.was <= port || Math.random() < f.dt)) { g.up = true; g.s = 0; }
+      g.was = g.up ? 0 : g.s;
+      if (g.up) {
+        g.s += Math.max(0, U) / wide * f.dt / .11; const m = N.length - 1, e = Math.min(1, g.s), q = Math.min(m - 1, Math.floor(e * m)), d = Math.max(0, g.s - 1), side = i % 2 ? 1 : -1; p = V.add(V.mix(N[q], N[q + 1], e * m - q), [side * .006 + x * (.002 + d * .02), y * .004 - d * .05, -d * .03]); fade = .8 * (1 - d / .6);
+        if (g.s > 1.6) { g.up = false; g.s = -1 + Math.random() * .1; } o.set(p, i * 4); o[i * 4 + 3] = Math.max(0, fade); return;
+      }
       if (g.s < 0) { g.s += U / At * f.dt / down; p = V.add(V.mix(a0, b0, -g.s), [x * .0085 * smooth(0, .12, -g.s + .02), 0, y * .0085]); }
-      else if (g.s <= 1) { const q = clamp(Math.floor(g.s * n), 0, n - 1), s = S[q]; g.s += U / (s.h * s.wide * .785) * f.dt / len; const thin = q < 3 ? .25 + .25 * q : 1; p = V.add(s.mid, V.add([x * s.wide / 2 * thin, 0, 0], V.mul(s.into, y * s.h / 2))); }
-      else { const e = S[n - 1], d = g.s - 1; g.s += Math.max(0, U) / (e.h * e.wide * .785) * f.dt / len / (1 + 10 * d); p = V.add(e.mid, [x * (e.wide / 2 + d * .05), y * (e.h / 2 + d * .05), -d * .16]); fade = .7 * (1 - d / .6); if (U < 0) g.s = 1; }
+      else if (g.s <= 1) { const still = closed >= 0 && g.s > port, was = g.s; const q = clamp(Math.floor(g.s * n), 0, n - 1), s = S[q]; g.s += U / (s.h * s.wide * .785) * f.dt / len; if (still) g.s = was; const thin = q < 3 ? .25 + .25 * q : 1; p = V.add(s.mid, V.add([x * s.wide / 2 * thin, 0, 0], V.mul(s.into, y * s.h / 2))); }
+      else { const e = S[n - 1], d = g.s - 1; g.s += (closed >= 0 ? 1.5 : Math.min(20, Math.max(0, U) / (e.h * e.wide * .785))) * f.dt / len / (1 + 10 * d); p = V.add(e.mid, [x * (e.wide / 2 + d * .05), y * (e.h / 2 + d * .05), -d * .16]); fade = .7 * (1 - d / .6); if (U < 0) g.s = 1; }
       if (g.s > 1.6) { g.s = -1 + Math.random() * .1; } if (g.s < -1) g.s = -1 + Math.random() * .3;
       o.set(p, i * 4); o[i * 4 + 3] = Math.max(0, fade);
     });

@@ -31,7 +31,7 @@ The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the prime
 
 ## Voice
 
-The page **Voice** speaks A, O, U, E and I with a calculated body: lungs, windpipe, vocal folds that the breath sets swinging, soft throat, tongue, lips and nose, all in 3D. Hold a letter, drag between the vowels, change pitch, breath and how tightly the folds close, or slow time down to 1/2000 to watch the folds clap and the waves leave the mouth. Man and woman are files in `voices/`. How it works: [docs/voice.md](docs/voice.md).
+The page **Voice** speaks vowels, consonants and simple words with a calculated body: lungs, windpipe, vocal folds that the breath sets swinging, soft throat, tongue, lips and nose, all in 3D. Hold a letter, write a word, drag between the vowels, change pitch, breath and how tightly the folds close, or slow time down to 1/2000 to watch the folds clap and the waves leave the mouth. Man and woman are files in `voices/`. How it works: [docs/voice.md](docs/voice.md).
 
 ## Your own engine
 
@@ -43,7 +43,7 @@ The page **Voice** speaks A, O, U, E and I with a calculated body: lungs, windpi
 engine_sim render pull --place street --out pull   # WAV files: mix and single sources
 engine_sim demo                                    # all scenarios and a page to listen, in out/listen
 engine_sim loops --out my_game/audio               # loops at 12 speeds on and off throttle, starter, catch, stop, for games
-engine_sim voice "A O U E I" --voice woman          # a human voice, letters in one word glide
+engine_sim voice "MAMA ZIMA" --voice woman          # a human voice; Latin or Russian letters, as they sound
 engine_sim help                                    # everything else
 ```
 

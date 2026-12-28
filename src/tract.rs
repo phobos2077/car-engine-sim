@@ -75,8 +75,10 @@ impl Tube {
         self.dx = len / n as f64;
         for i in 0..n {
             let (a, c) = area((i as f64 + 0.5) / n as f64);
-            let a = a.max(1e-7);
-            if over > 0.0 { self.more[i] = (RHO * C * C * (self.a[i] - a) / a * self.dt / over - self.squeeze[i]) * self.dt / over; } else { (self.squeeze[i], self.more[i]) = (0.0, 0.0); }
+            let a = a.max(2e-7);
+            // (the last film of air between lips or tongue and palate is too little to push anything)
+            let out = RHO * C * C * (self.a[i] - a) / a * self.dt / over * (a / (a + 3e-6)).powi(2);
+            if over > 0.0 { self.more[i] = (out - self.squeeze[i]) * self.dt / over; } else { (self.squeeze[i], self.more[i]) = (0.0, 0.0); }
             self.a[i] = a;
             self.count[i] = c;
             self.round[i] = (4.0 * std::f64::consts::PI * a * c).sqrt();
@@ -89,7 +91,8 @@ impl Tube {
             // two half cells one behind the other; next to a much wider cell a little less, else the waves in the narrow one outrun the step
             self.af[i] = (2.0 / (1.0 / self.a[l] + 1.0 / self.a[r])).min(1.08 * self.a[l].min(self.a[r]));
             self.cq[i] = self.dt * self.af[i] / (RHO * self.dx);
-            self.visc[i] = layer * 0.5 * (self.round[l] / self.a[l] + self.round[r] / self.a[r]);
+            // (in the last film before all is shut the friction is all there is; more than this a step cannot take)
+            self.visc[i] = (layer * 0.5 * (self.round[l] / self.a[l] + self.round[r] / self.a[r])).min(0.25 / LAYER.iter().map(|f| (std::f64::consts::TAU * f).sqrt()).sum::<f64>());
         }
     }
     /// Pressure from the flow, and what the pressure does to the walls. `side`: cell, share of the next cell, flow out of them into a branch.
@@ -127,6 +130,17 @@ impl Tube {
             z2[i] += o[2] * d2;
             z3[i] += o[3] * d3;
         }
+    }
+    /// A jet leaves cell `i` of area `a`: it loses its speed behind it, and rubs along narrow walls. `k` = share of this loss.
+    #[inline]
+    pub fn jet(&mut self, i: usize, a: f64, k: f64) {
+        // (the more it narrows, the less passes; at nothing, nothing)
+        let q = self.q[i + 1];
+        let g = self.dt * self.af[i + 1] / (RHO * self.dx) * k;
+        // a slit about 8 mm wide, 1 cm long
+        let h = (a / 0.008).clamp(1e-7, 0.004);
+        let b = 1.0 + g * 12.0 * MU * 0.01 / (h * h * a);
+        self.q[i + 1] = 2.0 * q / (b + (b * b + 4.0 * g * 0.5 * RHO / (a * a) * q.abs()).sqrt());
     }
     /// The shape no longer changes; `over` as above.
     pub fn settle(&mut self, over: f64) { for (m, s) in self.more.iter_mut().zip(&self.squeeze) { *m = -s * self.dt / over; } }

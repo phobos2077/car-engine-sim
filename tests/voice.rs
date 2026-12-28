@@ -180,3 +180,60 @@ fn breath_comes_back() {
     while secs < 6.0 && (v.air < 2e-3) { v.block(4_800); secs += 0.1; }
     assert!(v.air >= 2e-3, "only {:.2} l after 6 s", v.air * 1e3);
 }
+
+/// Levels (dB) of mouth and nose every 10 ms, and the share of the loudest 10 ms above 4 kHz of the mouth.
+fn spoken(who: &str, text: &str, over: usize) -> [Vec<f32>; 3] { engine_sim::voice::say(&data(who), text, &Json::obj(vec![]), 0.0, over, 1).unwrap() }
+fn steps(x: &[f32]) -> Vec<f64> { x.chunks(480).map(db).collect() }
+fn sharp(x: &[f32]) -> Vec<f64> { let d: Vec<f32> = x.windows(3).map(|w| w[0] - 2.0 * w[1] + w[2]).collect(); steps(&d) }
+
+#[test]
+fn shut_lips_silence_the_mouth_and_leave_the_nose() {
+    for who in ["man", "woman"] {
+        // the vowel before is over at 0.28 s, the lips are shut for at least 50 ms after that
+        let (m, p) = (spoken(who, "AMA", 4), spoken(who, "APA", 4));
+        let (mouth, nose, stop) = (steps(&m[0]), steps(&m[1]), steps(&p[0]));
+        let k = (30..45).min_by(|&a, &b| mouth[a].total_cmp(&mouth[b])).unwrap();
+        let loud = mouth.iter().cloned().fold(-99.0, f64::max);
+        assert!(mouth[k] < loud - 40.0, "{who}: M, mouth {:.0} dB of {loud:.0}", mouth[k]);
+        assert!(nose[k] > loud - 20.0, "{who}: M, nose {:.0} dB of {loud:.0}", nose[k]);
+        assert!(stop[30..45].iter().cloned().fold(99.0, f64::min) < loud - 40.0, "{who}: P is not silent");
+        assert!(steps(&p[1])[25..60].iter().all(|&n| n < loud - 30.0), "{who}: P through the nose");
+        // and the voice is back
+        assert!(stop[45..70].iter().cloned().fold(-99.0, f64::max) > loud - 6.0, "{who}: no voice after P");
+    }
+}
+
+#[test]
+fn hisses_are_sharp_and_differ() {
+    for who in ["man", "woman"] {
+        let top = |t: &str| { let x = spoken(who, t, 4); let k = sharp(&x[0]); let a = steps(&x[0]); (30..45).map(|i| k[i] - a[i]).fold(-99.0, f64::max) };
+        let (s, sh, f, m) = (top("ASA"), top("ASHA"), top("AFA"), top("ALA"));
+        assert!(s > sh + 1.0 && sh > m + 10.0 && f > m + 5.0, "{who}: S {s:.0}, SH {sh:.0}, F {f:.0}, L {m:.0} dB");
+    }
+}
+
+#[test]
+fn every_consonant_can_be_said_with_every_vowel() {
+    let names: Vec<String> = engine_sim::speech::sounds(&data("man")).unwrap().into_iter().map(|s| s.name).collect();
+    assert!(names.len() >= 18);
+    std::thread::scope(|s| for who in ["man", "woman"] { for v in ["A", "O", "U", "E", "I"] { let names = &names; s.spawn(move || {
+        for over in [2, 4] {
+            let text: String = names.iter().map(|c| format!("{v}{c}")).collect::<String>() + v;
+            let x = spoken(who, &text, over);
+            assert!(x.iter().flatten().all(|s| s.is_finite()), "{who} {text}");
+            // nothing bursts, the voice goes on to the end
+            let mouth = steps(&x[0]);
+            let end = &mouth[mouth.len() - 70..mouth.len() - 40];
+            assert!(dsp::peak(&x[0]) < 3.0, "{who} {text}: {} Pa", dsp::peak(&x[0]));
+            assert!(end.iter().cloned().fold(-99.0, f64::max) > 40.0, "{who} {text}: silent at the end");
+        }
+    }); } });
+}
+
+#[test]
+fn letters_are_read_as_written() {
+    assert!(spoken("man", "мама", 2) == spoken("man", "MAMA", 2));
+    let e = engine_sim::voice::say(&data("man"), "MAQA", &Json::obj(vec![]), 0.0, 2, 1).unwrap_err();
+    assert!(e.contains('Q'), "{e}");
+    assert!(engine_sim::voice::say(&data("man"), " .", &Json::obj(vec![]), 0.0, 2, 1).is_err());
+}

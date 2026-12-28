@@ -23,6 +23,7 @@ pub mod shot;
 pub mod shots;
 pub mod sim;
 pub mod starter;
+pub mod speech;
 pub mod steel;
 pub mod tract;
 pub mod voice;
