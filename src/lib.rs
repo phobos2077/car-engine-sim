@@ -15,7 +15,10 @@ pub mod noise;
 pub mod places;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
+pub mod action;
 pub mod shot;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod shots;
 pub mod sim;
 pub mod starter;
 pub mod steel;

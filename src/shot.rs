@@ -14,13 +14,14 @@ const VIS: f64 = 0.3;
 pub const NEAR: f64 = 0.6;
 pub const RATE: f64 = 192e3;
 
-pub struct Gun { pub bore: f64, pub barrel: f64, pub powder: f64, pub load: f64, pub pellets: f64, pub pellet_d: f64, pub flash: f64, pub burn: f64, pub force: f64, pub room: f64, pub start: f64, pub mass: f64, pub lock: f64 }
+pub struct Gun { pub bore: f64, pub barrel: f64, pub powder: f64, pub load: f64, pub pellets: f64, pub pellet_d: f64, pub flash: f64, pub burn: f64, pub force: f64, pub room: f64, pub start: f64, pub mass: f64, pub lock: f64, pub friction: f64, pub covolume: f64, pub gap: f64, pub gap_width: f64, pub coated: f64 }
 impl Gun {
     pub fn new(j: &Json) -> Result<Gun, String> {
         let g = Gun {
             bore: j.f_or("bore", 0.0185), barrel: j.f_or("barrel", 0.305), powder: j.f_or("powder", 0.0019), load: j.f_or("load", 0.0345), pellets: j.f_or("pellets", 9.0), pellet_d: j.f_or("pellet_d", 0.0084),
             flash: j.f_or("flash", 0.3), burn: j.f_or("burn", 0.9), force: j.f_or("force", 1.0e6), room: j.f_or("room", 5e-6), start: j.f_or("start", 3e6), mass: j.f_or("mass", 2.3),
             lock: j.f_or("lock", 0.0032).clamp(0.0, 0.02),
+            friction: j.f_or("friction", 1.5e6), covolume: j.f_or("covolume", 1e-3), gap: j.f_or("gap", 0.0), gap_width: j.f_or("gap_width", 0.0), coated: j.f_or("coated", 0.0),
         };
         let ok = (0.004..0.03).contains(&g.bore) && (0.04..1.2).contains(&g.barrel) && (1e-4..0.01).contains(&g.powder) && (1e-3..0.1).contains(&g.load) && g.room > g.powder / 1600.0 * 1.15 && (0.0..=1.0).contains(&g.flash);
         if ok { Ok(g) } else { Err("this gun cannot be calculated".into()) }
@@ -32,6 +33,8 @@ pub struct Shot {
     pub blast: Vec<f64>,
     /// the outflowing gas, at 48 kHz, Pa at 1 m
     pub jet: Vec<f32>,
+    /// gas that escapes at the gap of a revolver, at 48 kHz, Pa at 1 m
+    pub leak: Vec<f32>,
     /// when the hammer reaches the primer (s)
     pub lock: f64,
     pub speed: f64,
@@ -61,7 +64,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     let area = |x: f64| { let s = (x - l).max(0.0) / a; a0 * (1.0 + K * s + 4.0 * s * s) };
     let vol = |x: f64| { let s = (x - l).max(0.0) / a; a0 * (x.min(l) + a * (s + K * s * s / 2.0 + 4.0 * s * s * s / 3.0)) };
     let solid = 1600.0;      // powder grains, kg / m3
-    let covol = 1.0e-3;      // room the molecules take up, m3 / kg
+    let covol = g.covolume;      // room the molecules take up, m3 / kg
     let (gp, ga) = (1.24, 1.4);
     let cold = g.force / (gp - 1.0);      // energy a kg of powder leaves in its gas
 
@@ -95,8 +98,10 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     let (mut heavy, mut gone) = (g.load, false);
     let (mut sx, mut su) = (x[front], 0.0);      // the charge by itself once it is out
     let (mut t, mut next, mut look) = (0.0f64, 0.0f64, 0.0f64);
-    let mut s = Shot { blast: vec![], jet: vec![], lock: g.lock, speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
+    let mut s = Shot { blast: vec![], jet: vec![], leak: vec![], lock: g.lock, speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
     let mut jet: Vec<(f64, f64, f64)> = vec![];      // time, power (W), speed of the outflow
+    let mut leak: Vec<(f64, f64, f64)> = vec![];
+    let slot = TAU * a * g.gap_width;
     let mut push = 0.0;      // outer edge: what a spherical wave adds to u = p / rho c
     let mut live = front + 6;      // nothing has moved beyond
     let probe = l + NEAR;
@@ -113,7 +118,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
             if w < dt { dt = w; }
         }
         dt *= 0.45;
-        if live > front && p[live.min(n) - 1] > P0 * 1.0002 { live = (live + 3).min(n); }
+        if live > front && (p[live.min(n) - 1] - P0).abs() > P0 * 2e-4 { live = (live + 3).min(n); }
         // nodes
         for i in 1..=live.min(n) {
             if i == n {
@@ -128,7 +133,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
                 // crimp and forcing cone hold the charge back, then it rubs
                 if u[i] == 0.0 && p[i - 1] < g.start { continue; }
                 w += heavy;
-                u[i] = (u[i] + dt * (f - a0 * 1.5e6) / w).max(0.0);
+                u[i] = (u[i] + dt * (f - a0 * g.friction) / w).max(0.0);
                 continue;
             }
             u[i] += dt * f / w;
@@ -159,7 +164,8 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
             if i < front {
                 let mid = (x[i] + x[i + 1]) / 2.0;
                 if z[i] < 1.0 {
-                    let dz = (dt * g.burn * 1050.0 * (p[i] / 5e7).powf(0.85) * ((1.0 - z[i]) * 8.0).min(1.0)).min(1.0 - z[i]);
+                    // rifle powder is coated: it starts slowly
+                    let dz = (dt * g.burn * (1.0 - g.coated * (1.0 - z[i])) * 1050.0 * (p[i] / 5e7).powf(0.85) * ((1.0 - z[i]) * 8.0).min(1.0)).min(1.0 - z[i]);
                     z[i] += dz;
                     heat += dz * m[i] * cold;
                 }
@@ -180,6 +186,16 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
             p[i] = (gam[i] - 1.0) * e[i] / f1;
         }
         s.top = s.top.max(p[0]);
+        // the bullet has passed the gap: gas shoots out sideways as fast as sound goes in it
+        if slot > 0.0 && x[front] > g.gap {
+            let i = x.partition_point(|&x| x < g.gap).clamp(1, front) - 1;
+            let warm = (p[i] * free(true, m[i], v[i], z[i]) / m[i]).max(1e4);
+            let flow = if p[i] > P0 { 0.8 * slot * 0.66 * p[i] / warm.sqrt() * (1.0 - (P0 / p[i]).powi(2)).sqrt() } else { 0.0 };
+            let part = (flow * dt / m[i]).min(0.2);
+            m[i] *= 1.0 - part;
+            e[i] *= 1.0 - part;
+            if leak.last().map_or(true, |l| t - l.0 > 1.0 / RATE) { leak.push((t, flow * gp / (gp - 1.0) * warm, (2.0 * gp / (gp - 1.0) * warm).sqrt())); }
+        }
         // outside the layers spread over ever larger spheres and get thin as paper: too thin ones join a neighbour
         let least = if gone { (4e-4 + 0.5 * (t - s.out - 1e-3)).clamp(4e-4, 2.2e-3) } else { 2.5e-4 };
         let mut i = 1;
@@ -246,18 +262,42 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     s.map.splice(0..0, vec![P0 as f32; b * PLACES]);
     s.out += g.lock;
     jet.iter_mut().for_each(|q| q.0 += g.lock);
-    s.jet = roar(g, &jet, secs + g.lock);
+    s.jet = roar(g.bore, &jet, secs + g.lock);
+    if !leak.is_empty() {
+        leak.iter_mut().for_each(|q| q.0 += g.lock);
+        let puff = monopole(&leak.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(), secs + g.lock);
+        // from 5 cm to 1 m it loses strength as every strong wave does
+        let puff = weaken(&puff);
+        s.leak = roar(g.gap_width * 4.0, &leak, secs + g.lock).iter().zip(crate::steel::down(&puff)).map(|(a, b)| a + b).collect();
+    }
     s
 }
 
 /// The hammer falls on an empty shell: nothing flows.
 pub fn dry(g: &Gun) -> Shot {
     let n = ((g.lock + 0.004) / STEP) as usize;
-    Shot { blast: vec![0.0; 64], jet: vec![], lock: g.lock, speed: 0.0, top: P0, last: P0, out: g.lock, burnt: 0.0, breech: vec![P0; n], charge: vec![0.0; n], map: vec![P0 as f32; n * PLACES], edge: vec![0.0; n] }
+    Shot { blast: vec![0.0; 64], jet: vec![], leak: vec![], lock: g.lock, speed: 0.0, top: P0, last: P0, out: g.lock, burnt: 0.0, breech: vec![P0; n], charge: vec![0.0; n], map: vec![P0 as f32; n * PLACES], edge: vec![0.0; n] }
+}
+
+/// Hot gas let into the air (time, W): it needs room, and every change of that is a wave. Pa at 1 m, at `RATE`. The room is not
+/// taken at once: the gas mixes within about 0.03 ms.
+pub fn monopole(w: &[(f64, f64)], secs: f64) -> Vec<f64> {
+    let (mut j, mut a, mut b, mut last) = (0, 0.0, 0.0, 0.0);
+    let k = 1.0 - (-1.0 / (3e-5 * RATE)).exp();
+    (0..(secs * RATE) as usize).map(|i| {
+        let t = i as f64 / RATE;
+        while j + 1 < w.len() && w[j + 1].0 < t { j += 1; }
+        let x = if w.is_empty() || t < w[0].0 || j + 1 >= w.len() { 0.0 } else { w[j].1 };
+        a += k * (x - a);
+        b += k * (a - b);
+        let p = 0.4 / (4.0 * PI * C * C) * (b - last) * RATE;
+        last = b;
+        p
+    }).collect()
 }
 
 /// The jet roars while the barrel empties: Pa at 1 m, 48 kHz.
-fn roar(g: &Gun, jet: &[(f64, f64, f64)], secs: f64) -> Vec<f32> {
+fn roar(wide: f64, jet: &[(f64, f64, f64)], secs: f64) -> Vec<f32> {
     let fs = RATE;
     let mut noise = Turb::new(21);
     let mut j = 0;
@@ -266,7 +306,7 @@ fn roar(g: &Gun, jet: &[(f64, f64, f64)], secs: f64) -> Vec<f32> {
         while j + 1 < jet.len() && jet[j + 1].0 < t { j += 1; }
         // about 1 in 300 of its power, less when it is slow, at a Strouhal number of 0.2
         jet.get(j).filter(|q| t >= q.0 && t < q.0 + 2.0 * STEP).map_or(0.0, |&(_, w, u)| {
-            (w * 3e-3 * (u / 700.0).min(1.0).powi(3) * RHO * C / (4.0 * PI)).sqrt() * noise.get((0.2 * u / g.bore).clamp(300.0, 20e3), 1.0 / fs)
+            (w * 3e-3 * (u / 700.0).min(1.0).powi(3) * RHO * C / (4.0 * PI)).sqrt() * noise.get((0.2 * u / wide).clamp(300.0, 20e3), 1.0 / fs)
         })
     }).collect();
     crate::steel::down(&out)
@@ -278,6 +318,25 @@ pub fn aim(cos: f64) -> f64 {
     const MU: f64 = 0.78;
     // the mean of its cube over the sphere is 1: the energy stays
     MU * cos + (1.0 - MU * MU * (1.0 - cos * cos)).sqrt()
+}
+
+/// Area under a wave after a way on which every point ran ahead by its own pressure (`far` samples per Pa); where the wave would
+/// break, the larger area wins (Lax, Oleinik): a shock that loses strength.
+fn steepen(x: &[f64], far: f64) -> Vec<f64> {
+    let mut sum = 0.0;
+    let area: Vec<f64> = x.iter().map(|p| { sum += p; sum }).collect();
+    let most = x.iter().fold(0.0f64, |a, p| a.max(p.abs()));
+    if far * most < 0.3 { return area; }
+    let w = (far * most).ceil() as usize + 1;
+    (0..area.len()).map(|i| {
+        (i.saturating_sub(w)..(i + w + 1).min(area.len())).map(|j| { let d = i as f64 - j as f64; area[j] - d * d / (2.0 * far) }).fold(f64::MIN, f64::max)
+    }).collect()
+}
+
+/// A small blast (Pa at 1 m, at `RATE`) after its way from 5 cm to 1 m.
+pub fn weaken(x: &[f64]) -> Vec<f64> {
+    let area = steepen(x, 1.2 / (RHO * C * C * C) * 20f64.ln() * RATE);
+    (0..area.len()).map(|i| area[i] - if i > 0 { area[i - 1] } else { 0.0 }).collect()
 }
 
 /// The blast at distance `r` in one direction, times r (Pa m), at `rate`; the time still counts from the primer and the way
@@ -299,15 +358,7 @@ pub fn blast_at(s: &Shot, cos: f64, r: f64, rate: f64) -> Vec<f64> {
     }).collect();
     // nonlinear way from NEAR to r: every point shifts by its pressure, at a front the larger area wins
     let far = if r > NEAR { 1.2 / (RHO * C * C * C) * NEAR * (r / NEAR).ln() * RATE } else { 0.0 };      // samples per Pa
-    let mut sum = 0.0;
-    let area: Vec<f64> = near.iter().map(|p| { sum += p; sum }).collect();
-    let most = near.iter().fold(0.0f64, |a, p| a.max(p.abs()));
-    let w = (far * most).ceil() as usize + 1;
-    let moved: Vec<f64> = if far * most < 0.3 { area } else {
-        (0..area.len()).map(|i| {
-            (i.saturating_sub(w)..(i + w + 1).min(area.len())).map(|j| { let d = i as f64 - j as f64; area[j] - d * d / (2.0 * far) }).fold(f64::MIN, f64::max)
-        }).collect()
-    };
+    let moved = steepen(&near, far);
     let step = RATE / rate;
     let n = (moved.len() as f64 / step) as usize;
     // mean over every sample: differences of the area

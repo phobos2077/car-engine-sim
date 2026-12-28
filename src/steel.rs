@@ -1,5 +1,6 @@
 //! The metal of a gun: the hammer falls, the breech is thrown back, the charge drags along a bore that is neither straight nor
 //! round nor smooth, and stock, action and barrels bend, stretch and go oval until it has died away. Loose parts chatter.
+use crate::action::{force, Knock};
 use crate::json::Json;
 use crate::noise::Rng;
 use crate::shot::{Gun, Shot, STEP};
@@ -77,22 +78,29 @@ fn pieces(g: &Gun, j: &Json) -> (Vec<Piece>, f64) {
     let (w0, w1) = (j.f_or("wall", 0.0032), j.f_or("wall_muzzle", 0.0016));
     let two = j.f_or("barrels", 2.0);
     let apart = j.f_or("apart", 0.0265);
+    let list = |n: &str| if j.at(n).is_some() { j.nums(n) } else { vec![] };
+    let size = |n: &str, d: [f64; 3]| { let v = list(n); [0, 1, 2].map(|i| v.get(i).copied().unwrap_or(d[i])) };
+    let (stock_size, action_size) = (size("stock_size", [0.034, 0.042, 0.8]), size("action_size", [0.052, 0.052, 0.55]));
+    let (se, sr) = (j.f_or("stock_e", 1.1e10), j.f_or("stock_rho", 700.0));
+    let (ae, ar) = (j.f_or("action_e", E), j.f_or("action_rho", STEEL));
+    let fore = list("fore");
     let list = (0..N).map(|i| {
         let z = (i as f64 + 0.5) * l;
         if z < stock {
-            let (b, h) = (0.034, 0.042);
-            let a: f64 = b * h * 0.8;
-            return Piece { l, m: 700.0 * a + 0.35, up: 1.1e10 * b * h * h * h / 12.0, side: 1.1e10 * h * b * b * b / 12.0, shear: 7e8 * a, pull: 1.1e10 * a, air: h * h };
+            let [b, h, full] = stock_size;
+            let a: f64 = b * h * full;
+            return Piece { l, m: sr * a + 0.35, up: se * b * h * h * h / 12.0, side: se * h * b * b * b / 12.0, shear: se / 15.0 * a, pull: se * a, air: h * h };
         }
         if z < stock + action {
-            let a: f64 = 0.052 * 0.052 * 0.55;
-            return Piece { l, m: STEEL * a, up: E * 3.2e-7, side: E * 3.2e-7, shear: 7.9e10 * a * 0.6, pull: E * a, air: 0.052 * 0.052 };
+            let [b, h, full] = action_size;
+            let a: f64 = b * h * full;
+            return Piece { l, m: ar * a, up: ae * b * h * h * h / 12.0 * full * 0.95, side: ae * h * b * b * b / 12.0 * full * 0.95, shear: ae * 0.385 * a * 0.6, pull: ae * a, air: b * h };
         }
         let k = (z - stock - action) / g.barrel;
         let (ri, ro) = (g.bore / 2.0, g.bore / 2.0 + w0 + (w1 - w0) * k);
         let (a, i1) = (PI * (ro * ro - ri * ri), PI / 4.0 * (ro.powi(4) - ri.powi(4)));
         // ribs solder the two tubes together, not quite like one piece; the wooden fore-end sits under the first part
-        let wood = if z - stock - action < 0.15 { 0.6 } else { 0.0 };
+        let wood = match fore[..] { [long, m] => if z - stock - action < long { m } else { 0.0 }, _ => if two > 1.0 && z - stock - action < 0.15 { 0.6 } else { 0.0 } };
         Piece { l, m: two * STEEL * a * 1.12 + wood, up: E * two * i1 * 1.15, side: E * two * (i1 + if two > 1.0 { 0.45 * a * apart * apart / 4.0 } else { 0.0 }), shear: 7.9e10 * two * a * 0.5, pull: E * two * a, air: two * PI * ro * ro }
     }).collect();
     (list, stock + action)
@@ -158,7 +166,8 @@ fn stretching(p: &[Piece]) -> Vec<Tone> {
 }
 
 /// `fired` = false: the hammer falls on an empty shell.
-pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
+/// `knocks`: blows of the parts that load the gun.
+pub fn ring(g: &Gun, j: &Json, s: &Shot, knocks: &[Knock], secs: f64, fired: bool) -> Metal {
     let (mut p, breech) = pieces(g, j);
     // locks, springs, screws and pins: what is missing to the weight of the gun sits in the action and before it
     let want = g.mass - p.iter().map(|e| e.m * e.l).sum::<f64>();
@@ -190,7 +199,8 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
     let curve = |x: f64, d: usize| bow.iter().enumerate().map(|(k, b)| { let q = (k + 1) as f64 * PI / g.barrel; -crooked * b[d] * q * q * (q * x).sin() }).sum::<f64>();
 
     // walls going oval: two waves around, m half waves along each barrel
-    let (rr, wall) = (g.bore / 2.0 + 0.0012, 0.0024);
+    let wall = (j.f_or("wall", 0.0032) + j.f_or("wall_muzzle", 0.0016)) / 2.0;
+    let rr = (g.bore + wall) / 2.0;
     let c = (E / STEEL).sqrt();
     let ring2 = 2.683 * wall / (12f64.sqrt() * rr * rr) * c;
     let mass2 = STEEL * TAU * rr * wall * g.barrel / 4.0 * 1.25;
@@ -246,6 +256,7 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
         let inside = fired && press > 0.0 && x > 0.0 && x < g.barrel && v > 1.0;
         let back = press * a0;
         push += back * dt;
+        let [fore, rear, along] = force(knocks, t);
         let (h, k) = (hit(t), snap(t));
         // the wad scrapes over the skin of the bore
         let scrape = if inside { let q = x / g.barrel * cells as f64; let f = q.fract(); (skin[q as usize] * (1.0 - f) + skin[(q as usize + 1).min(cells)] * f) * 9e6 } else { 0.0 };
@@ -257,7 +268,7 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
             for m in sets[d].iter_mut() {
                 let (bi, bf) = find(breech);
                 let turn = m.slope[bi] * (1.0 - bf) + m.slope[bi + 1] * bf;
-                let mut f = back * arm * turn + blow * shape(m, breech - 0.02);
+                let mut f = back * arm * turn + (blow + 0.3 * fore) * shape(m, breech - 0.02) + 0.3 * rear * shape(m, 0.1 * breech);
                 if inside { f += (moving * bend + scrape * if d == 0 { 1.0 } else { 0.7 }) * shape(m, at); }
                 if press > 0.0 {
                     // gas in a bent pipe wants to straighten it
@@ -271,8 +282,8 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
             }
         }
         for m in sets[2].iter_mut() {
-            let mut f = (h - back) * shape(m, breech);
-            if inside { f += (a0 * 1.5e6 + scrape) * shape(m, at); }
+            let mut f = (h - back + if rear == 0.0 { along } else { 0.0 }) * shape(m, breech) + if rear != 0.0 { along * shape(m, 0.0) } else { 0.0 };
+            if inside { f += (a0 * g.friction + scrape) * shape(m, at); }
             let c = f - 2.0 * m.z * m.w * m.v - m.w * m.w * m.q;
             m.v += c * dt;
             m.q += m.v * dt;
@@ -290,7 +301,7 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
             p += k_wall * m.g * c;
         }
         // the gun is thrown back as a whole
-        let acc = (back - h) / total;
+        let acc = (back - h - along) / total;
         let jerk = RHO / (4.0 * PI * C) * 1.5 * g.mass / 5200.0 * (acc - before) * FS;
         before = acc;
         soft += (1.0 - (-TAU * 2500.0 * dt).exp()) * (jerk - soft);
@@ -308,7 +319,7 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, secs: f64, fired: bool) -> Metal {
             o[0] += o[1] * dt;
         }
         for m in tin.iter_mut() {
-            m.v += 0.06 * (h + 2.0 * k) * m.at[0] * dt;
+            m.v += (0.06 * (h + 2.0 * k) + 0.02 * fore + 0.015 * rear) * m.at[0] * dt;
             let c = -2.0 * m.z * m.w * m.v - m.w * m.w * m.q;
             m.v += c * dt;
             m.q += m.v * dt;

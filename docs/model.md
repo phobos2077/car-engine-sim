@@ -173,3 +173,16 @@ Times count from the moment the sear lets the hammer go; the primer follows afte
 At 1 m from a shot: metal 119 dB, jet 150 dB, blast 165 dB beside the muzzle. Loose parts are the loudest metal, then recoil and bending. Falling on an empty shell the hammer gives 108 dB. Bore roughness of 6 thousandths of a millimetre changes the total by less than 1 dB, 30 thousandths by about 2 dB; bend and ovality by less than 1 dB.
 
 Chosen, not derived: burning speed and starting room (set for the pressure and speed of ordinary 00 buck), `flash`, share of the jet that becomes noise, damping of the metal, length of the hammer's blow, mass, play and tones of the loose parts. No measurement of a real gun's metal was at hand to check these. Not in it: the primer's own crack, the wad's flight, the shadow of the shooter's head and body.
+
+### Revolver and M16 (`guns/revolver.json`, `guns/m16.json`, `action.rs`)
+
+| | Revolver .38, 4 inch | M16A1 |
+|---|---|---|
+| Bullet | 10.2 g, 244 m/s | 3.6 g, 956 m/s |
+| Greatest pressure | 87 MPa | 340 MPa |
+| Blast 1 m beside the muzzle | 154 dB | 164 dB |
+| Special | gas from the 0.15 mm gap at the cylinder: a second small blast beside the hand, about 158 dB at 1 m | coated powder that starts slowly; bullet crack thrown back by what stands along its way |
+
+The gap's gas goes out as hot gas that needs room (`monopole`), then loses strength as a strong wave does. The M16's bolt is a sum of its own: gas through port and tube into the carrier, spring, end stop, home again after 78 ms (about 770 rounds a minute); every blow goes into bending, stretching and loose parts of the rifle, and the used gas escapes at the bolt. Chosen, not derived: burning speeds and coating (set for speed and pressure), losses in the gas tube, bounce at the end stop. Not in it: the slots of the flash hider, the case thrown out, the free play of the cylinder.
+
+`engine_sim shots` writes every gun in the desert, a street and a garage, and from 60 m away in the first two: 48 kHz, one channel, recorded at 103 dB full scale; louder is cut off.

@@ -1,4 +1,6 @@
 use engine_sim::json::Json;
+use engine_sim::action::cycle;
+use engine_sim::shots::{take, TAKES};
 use engine_sim::shot::{blast_at, fire, Gun, Shot, NEAR};
 use engine_sim::{files, places};
 
@@ -127,10 +129,11 @@ fn blast_has_its_parts() {
 
 #[test]
 fn gun_fires_everywhere() {
-    let gun = files::load("guns", "shotgun").unwrap().text();
-    for (name, e) in files::all("environments") {
-        let (h, x) = ask(&e, "gun", &format!(",\"true_ear\":1,\"gun\":{gun}")).unwrap();
-        assert!(x.iter().all(|c| c.iter().all(|v| v.is_finite())) && h.f("peak") > 135.0 && h.f("peak") < 185.0, "{name} {}", h.f("peak"));
+    for (g, gun) in files::all("guns") {
+        for (name, e) in files::all("environments") {
+            let (h, x) = ask(&e, "gun", &format!(",\"true_ear\":1,\"gun\":{}", gun.text())).unwrap();
+            assert!(x.iter().all(|c| c.iter().all(|v| v.is_finite())) && h.f("peak") > 130.0 && h.f("peak") < 185.0, "{g} {name} {}", h.f("peak"));
+        }
     }
 }
 
@@ -164,4 +167,33 @@ fn ear_keeps_the_bang() {
     // first difference: what is left without the bass
     let (all, high) = near.windows(2).fold((0.0, 0.0), |a, w| (a.0 + w[1] * w[1], a.1 + (w[1] - w[0]).powi(2)));
     assert!(high / all > 1e-3, "{}", high / all);
+}
+
+/// Speeds of the game's bullets, pressures below what such cartridges are allowed, levels as measured at the shooter's ear.
+#[test]
+fn revolver_and_rifle_like_real_ones() {
+    for (name, speed, top, ear) in [("revolver", 225.0..260.0, 60e6..125e6, 143.0..160.0), ("m16", 920.0..1000.0, 280e6..380e6, 152.0..162.0)] {
+        let j = files::load("guns", name).unwrap();
+        let s = fire(&Gun::new(&j).unwrap(), 0.03);
+        let at = db(most(&blast_at(&s, -0.97, 0.8, 192e3)) / 0.8);
+        println!("{name} {:.0} m/s, {:.0} MPa, ear {at:.0} dB", s.speed, s.top / 1e6);
+        assert!(speed.contains(&s.speed) && top.contains(&s.top) && ear.contains(&at), "{name}");
+        assert_eq!(s.leak.is_empty(), name != "revolver");
+        let c = cycle(&Gun::new(&j).unwrap(), &j, &s);
+        // 700 to 850 rounds a minute
+        if name == "m16" { assert!((0.068..0.088).contains(&c.home) && (4.0..6.5).contains(&c.speed) && c.knocks.iter().any(|k| k.rear), "{} {}", c.home, c.speed); } else { assert!(c.knocks.is_empty()); }
+    }
+}
+
+/// Files for games: start at once, never over full, the garage rings longer than the desert.
+#[test]
+fn finished_shots() {
+    let gun = files::load("guns", "revolver").unwrap();
+    let all: Vec<Vec<f32>> = TAKES.iter().map(|t| take(&gun, t, 103.0).unwrap()).collect();
+    for (t, x) in TAKES.iter().zip(&all) {
+        assert!(x.len() > 24_000 && x.iter().all(|v| v.abs() <= 1.0), "{}", t.name);
+        assert!(x[..480].iter().any(|v| v.abs() > 0.3), "{} starts late", t.name);
+    }
+    let power = |x: &[f32]| x[4800..9600].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+    assert!(power(&all[2]) > 4.0 * power(&all[1]) && power(&all[1]) > 4.0 * power(&all[0]));
 }

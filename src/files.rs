@@ -8,7 +8,7 @@ macro_rules! inside {
 }
 const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastback" "fastback_raw");
 const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
-const GUNS: &[(&str, &str)] = inside!("guns": "shotgun");
+const GUNS: &[(&str, &str)] = inside!("guns": "shotgun" "revolver" "m16");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");
 
 pub const PAGES: &[(&str, &str)] = &[

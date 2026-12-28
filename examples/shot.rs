@@ -1,7 +1,8 @@
-//! cargo run --release --example shot [key=value ...]: one shot of the sawn-off shotgun, its numbers and its blast as text.
-use engine_sim::{json::Json, shot, steel};
+//! cargo run --release --example shot [gun] [key=value ...]: one shot, its numbers and its blast as text.
+use engine_sim::{action, shot, steel};
 fn main() {
-    let mut j = Json::parse(include_str!("../guns/shotgun.json")).unwrap();
+    let name = std::env::args().nth(1).filter(|a| !a.contains('=')).unwrap_or("shotgun".into());
+    let mut j = engine_sim::files::load("guns", &name).unwrap();
     for a in std::env::args().skip(1) { if let Some((k, v)) = a.split_once('=') { j.set(k, v.parse::<f64>().unwrap().into()).unwrap(); } }
     let t = std::time::Instant::now();
     let g = shot::Gun::new(&j).unwrap();
@@ -17,13 +18,16 @@ fn main() {
     }
 let level = |x: &[f32], a: f64, b: f64| { let y = &x[(a * 48e3) as usize..((b * 48e3) as usize).min(x.len())]; db((y.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / y.len() as f64).sqrt()) };
     let top = |x: &[f32]| db(x.iter().fold(0f32, |a, v| a.max(v.abs())) as f64);
-    eprintln!("jet {:.0} dB at 1 m", top(&s.jet));
+    eprintln!("jet {:.0} dB at 1 m, gap {:.0}", top(&s.jet), if s.leak.is_empty() { 0.0 } else { top(&s.leak) });
+    if std::env::var("QUICK").is_ok() { for v in &s.blast { println!("{v}"); } return; }
+    let c = action::cycle(&g, &j, &s);
+    if c.home > 0.0 { eprintln!("carrier {:.1} m/s, home after {:.0} ms, vent {:.0} dB", c.speed, c.home * 1e3, top(&c.vent)); for k in &c.knocks { eprintln!("  {:.1} ms {:.2} N s", k.t * 1e3, k.push); } }
     for fired in [true, false] { for (k, v) in [("", 0.0), ("only", 1.0), ("only", 2.0), ("only", 3.0), ("only", 4.0), ("only", 5.0), ("rough", 0.0), ("rough", 3e-5), ("crooked", 0.0), ("oval", 0.0)] {
         let mut j = j.clone();
         let part = ["", "bend", "pull", "wall", "back", "loose"][if k == "only" { v as usize } else { 0 }];
         if k == "only" { j.set(k, part.into()).unwrap(); } else if !k.is_empty() { j.set(k, v.into()).unwrap(); }
         let idle = shot::dry(&g);
-        let m = steel::ring(&g, &j, if fired { &s } else { &idle }, 0.3, fired);
+        let m = steel::ring(&g, &j, if fired { &s } else { &idle }, if fired { &c.knocks } else { &[] }, 0.3, fired);
         eprintln!("{} {k:8}{part:6}{v:8} peak {:.0} dB; rms 0-3 ms {:.0}, 3-6 {:.0}, 6-12 {:.0}, 20-40 {:.0}, 80-120 {:.0}; recoil {:.1} m/s", if fired { "fired" } else { "dry  " }, top(&m.sound), level(&m.sound, 0.0, 0.003), level(&m.sound, 0.003, 0.006), level(&m.sound, 0.006, 0.012), level(&m.sound, 0.02, 0.04), level(&m.sound, 0.08, 0.12), m.recoil);
     } }
 

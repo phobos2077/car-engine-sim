@@ -1,7 +1,7 @@
 use engine_sim::json::Json;
 use engine_sim::listen::{mix, stems, Listener, Place, Stem, FAR};
 use engine_sim::sim::{run, Grid, Take};
-use engine_sim::{dsp, files, loops, server};
+use engine_sim::{dsp, files, loops, server, shots};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -11,6 +11,7 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   render <scenario> [--out prefix]   one scenario (name, a .json file, or JSON text) -> WAVs: mix and stems
   demo                               all scenarios + a page to listen -> out/listen/listen.html
   loops [--out dir]                  loops over speed and load, starter, catch, stop, for three places, for games -> out/loops/
+  shots [gun ...] [--out dir]        every gun in the desert, a street and a garage, at the shooter and 60 m away -> out/shots/
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
   export                             writes the built-in engines, scenarios, environments and guns as files to change
   measure <file.wav> ...             third-octave levels of recordings
@@ -99,6 +100,24 @@ fn cli() -> Result<(), String> {
             loops::write_set(&eng, &out, &shots, threads)?;
             println!("{}", out.display());
             Ok(())
+        }
+        Some("shots") => {
+            let out = opt("--out").map(PathBuf::from).unwrap_or("out/shots".into());
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            let level = opt("--level").and_then(|v| v.parse().ok()).unwrap_or(103.0);
+            let guns: Vec<_> = files::all("guns").into_iter().filter(|g| { let mut names = a[1..].iter().take_while(|n| !n.starts_with("--")).peekable(); names.peek().is_none() || names.any(|n| *n == g.0) }).collect();
+            let jobs: Vec<_> = guns.iter().flat_map(|g| shots::TAKES.iter().map(move |t| (g, t))).collect();
+            let next = AtomicUsize::new(0);
+            let failed = std::sync::Mutex::new(vec![]);
+            std::thread::scope(|s| for _ in 0..threads.min(jobs.len()) {
+                s.spawn(|| while let Some(((name, gun), take)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let p = out.join(format!("{name}_{}.wav", take.name));
+                    let r = shots::take(gun, take, level).and_then(|x| dsp::write_wav(&p, &[&x], 48_000, 1.0).map_err(|e| e.to_string()));
+                    match r { Ok(()) => println!("{}", p.display()), Err(e) => failed.lock().unwrap().push(format!("{name}: {e}")) }
+                });
+            });
+            let f = failed.into_inner().unwrap();
+            if f.is_empty() { Ok(()) } else { Err(f.join("; ")) }
         }
         None => server::serve(None, true),
         Some("serve") => server::serve(a.get(1).and_then(|p| p.parse().ok()), false),
