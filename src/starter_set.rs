@@ -7,8 +7,7 @@
 //! scale, so that they keep their levels against each other.
 use crate::dsp;
 use crate::json::Json;
-use crate::listen::{mix, stems, stems_at};
-use crate::loops::{file_level, for_the_ear, listeners, recorder, spl, SETS};
+use crate::loops::{file_level, for_the_ear, heard, recorder, sets, spl};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -68,15 +67,14 @@ fn scenario(duration: f64, tracks: &str) -> Result<Json, String> {
 }
 
 /// The run with some channels only.
-fn only(t: &Take, keep: impl Fn(&str) -> bool) -> Take {
+pub fn only(t: &Take, keep: impl Fn(&str) -> bool) -> Take {
     let ch = t.names.iter().zip(&t.ch).map(|(n, x)| if keep(n) { x.clone() } else { vec![0.0; x.len()] }).collect();
     Take { names: t.names.clone(), ch, tele: t.tele.clone(), cfl: t.cfl, wall: t.wall.clone(), burnt: t.burnt, trim: t.trim, knocks: t.knocks, secs: t.secs }
 }
 
 /// What the three sets hear, without what lies below hearing (the body heaving with every compression).
 fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
-    listeners(e).iter().enumerate().map(|(i, &l)| {
-        let mut x = if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] };
+    heard(t, e).into_iter().enumerate().map(|(i, mut x)| {
         for c in &mut x {
             high_pass(c, 26.0);
             high_pass(c, 26.0);
@@ -182,7 +180,7 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
     let catch: Vec<Vec<Vec<f32>>> = truth.into_iter().enumerate().map(|(k, x)| piece(&for_the_ear(eng, k, x), from, 3.8, 0.004, 0.4)).collect();
 
     let mut table = Table { crank: vec![], catch: vec![], catch_a: vec![], begin: i0, end: i0 + n, rpm };
-    for (i, set) in SETS.iter().enumerate() {
+    for (i, set) in sets(eng).iter().enumerate() {
         let g = 0.89 / peak(&[&crank[i], &given[i], &release[i]]);
         write_wav(out, &format!("{set}_crank"), &crank[i], g)?;
         write_wav(out, &format!("{set}_crank_out"), &given[i], g)?;
