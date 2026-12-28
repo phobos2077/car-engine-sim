@@ -264,11 +264,11 @@ fn words_wait_for_the_breath() {
 }
 
 #[test]
-fn round_lips_do_not_swallow_the_hiss() {
-    // SH and CH between or before U and O against the same with A: 2 to 4 kHz, where they are told from F
+fn round_lips_and_a_high_tongue_do_not_swallow_the_hiss() {
+    // SH and CH between or before U, O and I against the same with A: 2 to 4 kHz, where they are told from F
     for who in ["man", "woman"] {
         let loud = |t: &str| { let x = whole(&spoken(who, t, 4)); x[9600..].chunks(1440).filter(|c| band(c, 1500.0, 9000.0) > band(c, 80.0, 900.0)).map(|c| band(c, 2000.0, 4000.0)).fold(-99.0, f64::max) };
-        for (round, open) in [("УШУ", "АША"), ("УЧУ", "АЧА"), ("ОЧО", "АЧА")] {
+        for (round, open) in [("УШУ", "АША"), ("УЧУ", "АЧА"), ("ОЧО", "АЧА"), ("ИЧИ", "АЧА"), ("ЧИ", "ЧА"), ("ЧЕРТО́ВСКИ", "ЧА")] {
             let (r, o) = (loud(round), loud(open));
             assert!(r > o - 9.0, "{who}: {round} {r:.0} dB, {open} {o:.0} dB");
         }

@@ -15,6 +15,8 @@ pub struct Sound {
     pub hiss: f64, pub hits: f64,
     /// least area (m2) towards the lips while it lasts, however round the vowel beside it; 0 = as the vowel
     pub lips: f64,
+    /// the same for the tongue at its place and behind it: a high vowel would take the slit's breath away
+    pub room: f64,
     /// highest corner of that hiss (Hz): thin sharp jets hiss higher than wide soft ones
     pub tone: f64,
     /// what hits an edge hisses in a band: below `low` it is weak, above `edge` it soon ends (Hz, 0 = neither)
@@ -44,7 +46,7 @@ pub fn sounds(j: &Json) -> Result<Vec<Sound>, String> {
     m.iter().map(|(n, c)| {
         let s = Sound {
             name: n.clone(), at: c.f_or("at", 1.0), area: c.f_or("area", 0.0) * 1e-4, range: c.f_or("range", 0.1), skew: c.f_or("skew", 1.0), much: c.f_or("much", 1.0),
-            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), lips: c.f_or("lips", 0.0).clamp(0.0, 6.0) * 1e-4, tone: c.f_or("tone", 6000.0).max(600.0), low: c.f_or("low", 0.0).clamp(0.0, 12e3), edge: c.f_or("edge", 0.0).clamp(0.0, 16e3), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
+            nose: c.f_or("nose", 0.0), gap: c.f_or("gap", 0.0) * 1e-3, hiss: c.f_or("hiss", 0.0), beat: c.f_or("beat", 0.0).clamp(0.0, 40.0), follow: c.f_or("follow", 0.0).clamp(0.0, 0.15), swell: c.f_or("swell", 0.0).clamp(0.0, 1.0), hits: c.f_or("hits", 1.0), lips: c.f_or("lips", 0.0).clamp(0.0, 6.0) * 1e-4, room: c.f_or("room", 0.0).clamp(0.0, 6.0) * 1e-4, tone: c.f_or("tone", 6000.0).max(600.0), low: c.f_or("low", 0.0).clamp(0.0, 12e3), edge: c.f_or("edge", 0.0).clamp(0.0, 16e3), secs: c.f_or("secs", 0.09), tau: c.f_or("tau", 0.012), early: c.f_or("early", 0.0),
         };
         if (0.1..=1.0).contains(&s.at) && s.range > 0.005 && s.skew > 0.0 && (0.0..3.0).contains(&s.much) && s.tau > 1e-3 { Ok(s) } else { Err(format!("consonant {n} cannot be formed")) }
     }).collect()

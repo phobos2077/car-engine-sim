@@ -51,7 +51,7 @@ M N L R V Z ZH B D G, voiceless F S SH X (as in "loch") H P T K. Each is a few n
 - **B, D, G**: shut with the folds together. The throat gives way (`swell`), so the voice hums on until the pressures are equal.
 - **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added. On its way shut a stop is given no hiss, as none is heard in recordings.
 - **CH (Ч), TS (Ц)**: the slit of the hiss is formed while the tongue still shuts the mouth, so the stop opens straight into it. After a vowel the slit is begun a little before the folds part; else a hole of 80 ms is heard.
-- **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice. The lips of U and O are as narrow as the slit itself and would swallow the hiss, so they part while S, SH, Z, ZH, T or D lasts (`lips`: least opening in cm2, chosen so that SH and CH between U and U are about as loud from 2 to 4 kHz as between A and A; before, 20 dB were missing and they sounded like F).
+- **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice. The lips of U and O are as narrow as the slit itself and would swallow the hiss, so they part while S, SH, Z, ZH, T or D lasts (`lips`: least opening in cm2, chosen so that SH and CH between U and U are about as loud from 2 to 4 kHz as between A and A; before, 20 dB were missing and they sounded like F). In the same way the tongue of I, itself as narrow as the slit, makes room for SH, ZH and CH (`room`); without it the CH of чи and че is silent.
 - **R**: the tip of the tongue beats 22 times per second, two or three beats, gaps of about 25 ms and 25 to 30 dB as in the reference. The beat is given, it does not come from the breath.
 
 `speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. About 200 common words (это, когда, хорошо) are known with their stress; in others without an accent the ending decides (often wrong: an accent helps), and О stays О. A consonant before Е is soft: the tongue passes through I, and this Е is a quarter of the way from Э to I. Words flow into each other up to a comma or stop, and sentences are faster than single words.
@@ -111,7 +111,7 @@ Above about 400 Hz the woman's folds jump, hence her lower key.
 | S sharper than SH, both sharper than L | yes, both voices |
 | Hum of M and N low, L not; voice before the mouth opens in VA, LA, MA, NA, ZA; R beats at least twice | yes, both voices |
 | Forty seconds without a comma, loud, both voices | breaths between words, each under 1.3 s, all 40 words sung |
-| SH, CH between U and U, O and O against A and A, 2 to 4 kHz | at most 9 dB weaker |
+| SH, CH beside U, O and I against A, 2 to 4 kHz | at most 9 dB weaker |
 | The anthem twice: highest, lowest, last note, air for all of it | within 3, 5 and 2 %, never empty |
 | All 18 consonants after and before all five vowels, both voices, both grids | no break, voice to the end |
 | 60 wild orders in a row, both voices, both grids | no break |
@@ -127,7 +127,7 @@ Calculated in the picture: pressures (colour), widths of throat and mouth and so
 - One dimension: no cross modes, so above about 5 kHz only the general level is meaningful.
 - Chosen, not derived: damping of the tissue and how it grows, impact stiffness, strength of the hiss, the share heard through the skin (0.3), `effort` (more breath for narrow vowels), size of the unrest.
 - The folds move sideways only; no ventricle or false folds in the flow.
-- The tongue moves in a straight line from shape to shape. L has no way round its sides, R beats by order, not by itself. The woman's M is close to her N. Between I and I the voiced hisses Z and ZH nearly vanish, between U and U they are weak.
+- The tongue moves in a straight line from shape to shape. L has no way round its sides, R beats by order, not by itself. The woman's M is close to her N. Between U and U the voiced hisses Z and ZH are weak.
 - Chosen for the consonants: strength and band of each hiss (`low`, `edge`; S and SH fitted to the reference in sentences), how long each lasts, how much the throat gives way.
 - A high I or U, whose first resonance lies at the pitch, can make the voice jump, as it does with untrained singers.
 

@@ -13,7 +13,7 @@ SIDES = [{"what": "left piriform fossa", "at": 0.022, "length": 0.017, "area": 0
 # consonants: place, opening (cm2), length and slant of the narrowing after Story 2005 (table I, 44 sections from the glottis to the lips)
 at = lambda i: round((i - .5) / 44, 3)
 LIPS, TIP, BACK = dict(at=at(44), range=.09, much=1.1), dict(at=at(39), range=.136, skew=1.1, much=1.3), dict(at=at(30), range=.2, skew=1.5, much=1.2, tau=.016, follow=.09)
-HISS, HUSH, LIP = dict(at=at(38.5), area=.07, range=.18, skew=.7, hits=.965, tone=9000, edge=9500, lips=1.0, tau=.02), dict(at=at(33), area=.1, range=.25, skew=.5, hits=.95, tone=5000, low=4500, edge=6600, lips=1.6, tau=.02), dict(at=at(43), area=.09, range=.09, hits=1.0)
+HISS, HUSH, LIP = dict(at=at(38.5), area=.07, range=.18, skew=.7, hits=.965, tone=9000, edge=9500, lips=1.0, tau=.02), dict(at=at(33), area=.1, range=.25, skew=.5, hits=.95, tone=5000, low=4500, edge=6600, lips=1.6, room=.6, tau=.02), dict(at=at(43), area=.09, range=.09, hits=1.0)
 CONSONANTS = {
     "M": dict(LIPS, nose=1, secs=.11), "N": dict(TIP, nose=1, secs=.105),
     "P": dict(LIPS, gap=1.2, secs=.13, early=.0, hiss=.01), "B": dict(LIPS, secs=.1, hiss=.01, swell=.35), "T": dict(TIP, lips=1.0, gap=1.2, secs=.13, early=.0, hiss=.02), "D": dict(TIP, lips=1.0, secs=.1, hiss=.02, swell=.45),

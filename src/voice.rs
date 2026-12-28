@@ -454,7 +454,7 @@ impl Voice {
             let (d, len) = (&self.d, self.len.x);
             let vowel = |x: f64| { let s = (x * d.len() as f64 - 0.5).clamp(0.0, d.len() as f64 - 1.0); let i = (s as usize).min(d.len() - 2); PI / 4.0 * (1e-3 * (d[i].x + (d[i + 1].x - d[i].x) * (s - i as f64))).powi(2) };
             let parted: Vec<(&Sound, f64)> = self.closes.iter().filter(|c| c.part.x > 0.0).map(|c| (&c.s, c.part.x)).collect();
-            let vowel = |x: f64| { let a = vowel(x); parted.iter().fold(a, |b, (s, k)| b.max(a + k * (s.lips - a).max(0.0) * (8.0 * (x - s.at)).clamp(0.0, 1.0))) };
+            let vowel = |x: f64| { let a = vowel(x); parted.iter().fold(a, |b, (s, k)| b.max(a + k * (s.lips - a).max(0.0) * (8.0 * (x - s.at)).clamp(0.0, 1.0)).max(a + k * (s.room - a).max(0.0) * (10.0 * (x - s.at) + 3.0).clamp(0.0, 1.0))) };
             let on: Vec<(&Sound, f64, f64, f64)> = self.closes.iter().filter(|c| c.x.x > 0.0 || c.wide.x > 0.0).map(|c| (&c.s, c.x.x, vowel(c.s.at), c.wide.x)).collect();
             self.tract.shape(len, |x| on.iter().fold(vowel(x), |a, (s, much, there, wide)| a * s.narrow(x, *much, *there) * if x < s.at { 1.0 + wide * (10.0 * (s.at - x)).min(1.0) * (10.0 * x - 1.0).clamp(0.0, 1.0) } else { 1.0 }), over);
         }
@@ -480,6 +480,7 @@ impl Voice {
             let k = ((c.x.x / s.much - 0.3) * 2.5).clamp(0.0, 1.0);
             // the true width, down to nothing; the cells keep a last film of air
             let there = PI / 4.0 * (1e-3 * { let x = (s.at * self.d.len() as f64 - 0.5).clamp(0.0, self.d.len() as f64 - 1.0); let i = (x as usize).min(self.d.len() - 2); self.d[i].x + (self.d[i + 1].x - self.d[i].x) * (x - i as f64) }).powi(2);
+            let there = there + c.part.x * (s.room - there).max(0.0);
             let a = (there * s.narrow(s.at, c.x.x, there)).max(1e-10);
             // (where the vowel is as narrow itself, the consonant adds nothing)
             let k = k * (4.0 * (1.0 - a / there)).clamp(0.0, 1.0);
