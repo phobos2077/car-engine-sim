@@ -133,3 +133,20 @@ fn gun_fires_everywhere() {
         assert!(x.iter().all(|c| c.iter().all(|v| v.is_finite())) && h.f("peak") > 135.0 && h.f("peak") < 185.0, "{name} {}", h.f("peak"));
     }
 }
+
+/// The parts add up to the whole, the metal stays far below the blast, an empty shell only clicks.
+#[test]
+fn parts_of_a_shot() {
+    let gun = files::load("guns", "shotgun").unwrap().text();
+    let e = files::all("environments").into_iter().find(|(n, _)| n == "open").unwrap().1;
+    let get = |more: &str| ask(&e, "gun", &format!(",\"gun\":{gun}{more}")).unwrap();
+    let (all, blast, gas, metal) = (get(""), get(",\"part\":\"blast\""), get(",\"part\":\"gas\""), get(",\"part\":\"metal\""));
+    let top = most(&all.1[0].iter().map(|v| *v as f64).collect::<Vec<_>>());
+    for i in 0..all.1[0].len() {
+        let sum = blast.1[0][i] as f64 + gas.1[0][i] as f64 + metal.1[0][i] as f64;
+        assert!((sum - all.1[0][i] as f64).abs() < 1e-3 * top, "{i}");
+    }
+    let dry = get(",\"fired\":0");
+    println!("all {:.0}, metal {:.0}, dry {:.0} dB", all.0.f("peak"), metal.0.f("peak"), dry.0.f("peak"));
+    assert!(metal.0.f("peak") < all.0.f("peak") - 20.0 && dry.0.f("peak") < metal.0.f("peak") && dry.0.f("peak") > 80.0);
+}

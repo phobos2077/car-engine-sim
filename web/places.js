@@ -67,13 +67,21 @@ function body(b, time) {   // before the blow it falls, after it it jumps; the n
 
 // the gun, its barrel cut open: gas coloured by pressure, the charge, then the pellets on their way
 function weapon(g, put) {
-  const s = g.shot, [x, y, z] = g.from, L = s.barrel, r = s.bore / 2, back = z - L, steel = [.30, .32, .35], wood = [.36, .23, .14], tube = (cx, cy, z0, z1, q, c, a = 1, rim = 0) => put(can, M.frame([q, 0, 0], [0, 0, z1 - z0], [0, -q, 0], [cx, cy, z0]), c, a, rim);
-  tube(x - 2 * r - .005, y, back, z, r * 1.17, steel); put(cube, M.move([x - r - .002, y - .012, back - .035], [.052, .052, .075]), [.45, .42, .38]); put(cube, M.mul(M.move([x - r - .002, y - .035, back - .125]), M.mul(M.turnX(-.32), M.move([0, 0, 0], [.034, .042, .13]))), wood); put(cube, M.move([x - r - .002, y - .028, back + .10], [.044, .022, .13]), wood);
-  const k = Math.min(s.breech.length - 1, Math.max(0, Math.round(t / s.step))), late = t > s.breech.length * s.step, n = Math.floor(s.places * L / (L + s.view)), heat = p => { const q = clamp(Math.log10(Math.max(p, 100) / 100) / 2.9, 0, 1); return [.20 + .8 * q, .20 + .62 * q * q, .24 + .30 * q ** 4]; };
-  if (!late) for (let i = 0; i < n; i++) tube(x, y, back + i / n * L, back + (i + 1) / n * L, r * .96, heat(s.map[k * s.places + i]));
-  gl.depthMask(false); tube(x, y, back, z, r * 1.17, steel, .10, .5); gl.depthMask(true);
+  const s = g.shot, [x, y, z] = g.from, L = s.barrel, r = s.bore / 2, steel = [.30, .32, .35], wood = [.36, .23, .14], half = 2 * r + .008, n = s.beam.length;
+  // how far the metal is bent here and now, much enlarged
+  if (s.grow === undefined) { let m = 0; for (const v of s.bent) m = Math.max(m, Math.abs(v)); s.grow = m ? .007 / (m * 1e-8) : 0; }
+  const row = Math.floor(t / s.look), on = t >= 0 && row < s.bent.length / 2 / n, bend = (q, d) => { if (!on) return 0; const p = clamp((q - s.beam[0]) / (s.beam[1] - s.beam[0]), 0, n - 1.001), i = Math.floor(p), f = p - i, at = i => s.bent[(row * n + i) * 2 + d]; return (at(i) * (1 - f) + at(i + 1) * f) * 1e-8 * s.grow; };
+  const P = (q, dx = 0, dy = 0) => [x + dx + bend(q, 1), y + dy + bend(q, 0), z + q], tube = (dx, a, b, q, c, k = 1, rim = 0) => put(can, M.span(P(a, dx), P(b, dx), q), c, k, rim), block = (q, dx, dy, size, c, tilt = 0) => put(cube, M.mul(M.move(P(q, dx, dy)), M.mul(M.turnX(tilt), M.move([0, 0, 0], size))), c);
+  for (let i = 0; i < 12; i++) tube(-half, -L + i / 12 * L, -L + (i + 1) / 12 * L, r * 1.17, steel);
+  block(-L - .035, -half / 2, -.012, [.052, .052, .075], [.45, .42, .38]); block(-L - .125, -half / 2, -.035, [.034, .042, .13], wood, -.32); block(-L + .08, -half / 2, -.030, [.044, .022, .13], wood);
+  // hammer: falls until it meets the primer
+  const fall = clamp(t / s.lock, 0, 1) ** 2, h = P(-L - .072 + .012 * fall, -half / 2, .012 + .012 * (1 - fall)); put(cube, M.mul(M.move(h), M.mul(M.turnX(-.9 + .9 * fall), M.move([0, 0, 0], [.010, .026, .008]))), [.62, .60, .56]);
+  const k = clamp(Math.round(t / s.step), 0, s.breech.length - 1), late = t > s.breech.length * s.step, m = Math.floor(s.places * L / (L + s.view)), heat = p => { const q = clamp(Math.log10(Math.max(p, 100) / 100) / 2.9, 0, 1); return [.20 + .8 * q, .20 + .62 * q * q, .24 + .30 * q ** 4]; };
+  if (!late && s.fired) for (let i = 0; i < m; i += 2) tube(0, -L + i / m * L, -L + Math.min(m, i + 2) / m * L, r * .96, heat(s.map[k * s.places + i]));
+  gl.depthMask(false); for (let i = 0; i < 12; i++) tube(0, -L + i / 12 * L, -L + (i + 1) / 12 * L, r * 1.17, steel, .10, .5); gl.depthMask(true);
+  if (!s.fired) { tube(0, -L, -L + .012, r * .97, [.72, .58, .30]); return; }
   const at = s.charge[Math.min(k, s.charge.length - 1)];
-  if (t < s.out) tube(x, y, back + Math.max(0, at - .003), back + at + .028, r * .97, [.80, .80, .76]);
+  if (t < s.out) tube(0, -L + Math.max(0, at - .003), -L + at + .028, r * .97, [.80, .80, .76]);
   else {
     const q = t - s.out, d = s.drag > 0 ? Math.log(1 + s.drag * s.speed * q) / s.drag : s.speed * q, b = clamp(eye.far * .0025, .0042, .06), wide = Math.tan(s.spread * Math.PI / 360);
     for (let i = 0; i < s.pellets; i++) { const a = i * 2.4, e = Math.sqrt((i + .3) / s.pellets), o = r * .7 * e + d * wide * e; put(orb, M.move([x + Math.cos(a) * o, y + Math.sin(a) * o, z + d + .01 * (i % 3)], [b, b, b]), [.78, .78, .80]); }
@@ -82,14 +90,14 @@ function weapon(g, put) {
 }
 // pressure in the barrel over time, with the clock
 function bore() {
-  const s = got?.shot; $('inside').hidden = !s; if (!s) return; const c = $('bore'), d = Math.min(devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d); if (!W) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; s.pic = null; } const x = c.getContext('2d'), n = s.breech.length, w = W * .72, y = q => q / (n * s.step) * H, px = q => q / (s.barrel + s.view) * w;
+  const s = got?.shot; $('inside').hidden = !s?.fired; if (!s?.fired) return; const c = $('bore'), d = Math.min(devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * d), H = Math.round(c.clientHeight * d); if (!W) return; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; s.pic = null; } const x = c.getContext('2d'), skip = Math.max(0, Math.round(s.lock / s.step) - 6), n = s.breech.length - skip, w = W * .72, y = q => (q / s.step - skip) / n * H, px = q => q / (s.barrel + s.view) * w;
   if (!s.pic) {
-    const p = document.createElement('canvas'); p.width = s.places; p.height = n; const o = p.getContext('2d'), m = o.createImageData(s.places, n); s.map.forEach((v, i) => { const q = clamp(Math.log10(Math.max(v, 30) / 30) / 3.4, 0, 1); m.data.set([255 * clamp(.05 + 1.5 * q, 0, 1), 255 * clamp(1.5 * q - .35, 0, 1), 255 * clamp(q < .3 ? .1 + q : 4 * q - 3, 0, 1), 255], 4 * i); }); o.putImageData(m, 0, 0);
-    const u = s.pic = document.createElement('canvas'); u.width = W; u.height = H; const e = u.getContext('2d'); e.drawImage(p, 0, 0, w, H); const line = (a, col) => { e.strokeStyle = col; e.lineWidth = 1.5 * d; e.beginPath(); a.forEach((v, i) => { const q = Math.min(px(v), w); i ? e.lineTo(q, y(i * s.step)) : e.moveTo(q, 0); }); e.stroke(); };
+    const p = document.createElement('canvas'); p.width = s.places; p.height = n; const o = p.getContext('2d'), m = o.createImageData(s.places, n); s.map.slice(skip * s.places).forEach((v, i) => { const q = clamp(Math.log10(Math.max(v, 30) / 30) / 3.4, 0, 1); m.data.set([255 * clamp(.05 + 1.5 * q, 0, 1), 255 * clamp(1.5 * q - .35, 0, 1), 255 * clamp(q < .3 ? .1 + q : 4 * q - 3, 0, 1), 255], 4 * i); }); o.putImageData(m, 0, 0);
+    const u = s.pic = document.createElement('canvas'); u.width = W; u.height = H; const e = u.getContext('2d'); e.drawImage(p, 0, 0, w, H); const line = (a, col) => { e.strokeStyle = col; e.lineWidth = 1.5 * d; e.beginPath(); a.forEach((v, i) => { if (i < skip) return; const q = Math.min(px(v), w); i > skip ? e.lineTo(q, y(i * s.step)) : e.moveTo(q, 0); }); e.stroke(); };
     line(s.edge, '#f08a3c'); line(s.charge, '#ffffff'); e.setLineDash([4 * d, 4 * d]); e.strokeStyle = '#a2a5a4'; e.beginPath(); e.moveTo(px(s.barrel), 0); e.lineTo(px(s.barrel), H); e.stroke(); e.setLineDash([]);
-    e.strokeStyle = '#72cc9e'; e.beginPath(); s.breech.forEach((v, i) => { const q = w + 6 * d + v / s.top * (W - w - 14 * d); i ? e.lineTo(q, y(i * s.step)) : e.moveTo(q, 0); }); e.stroke(); e.fillStyle = '#a2a5a4'; e.font = `${11 * d}px "Segoe UI", system-ui, sans-serif`; for (let i = 1; i < n * s.step * 1000; i++) e.fillText(`${i} ms`, w + 6 * d, y(i / 1000) + 4 * d);
+    e.strokeStyle = '#72cc9e'; e.beginPath(); s.breech.forEach((v, i) => { if (i < skip) return; const q = w + 6 * d + v / s.top * (W - w - 14 * d); i > skip ? e.lineTo(q, y(i * s.step)) : e.moveTo(q, 0); }); e.stroke(); e.fillStyle = '#a2a5a4'; e.font = `${11 * d}px "Segoe UI", system-ui, sans-serif`; for (let i = 1; i < (n - 7) * s.step * 1000; i++) e.fillText(`${i} ms`, w + 6 * d, y(s.lock + i / 1000) + 4 * d);
   }
-  x.clearRect(0, 0, W, H); x.drawImage(s.pic, 0, 0); if (y(t) <= H) { x.fillStyle = '#72cc9e'; x.fillRect(0, y(t) - d / 2, W, d); }
+  x.clearRect(0, 0, W, H); x.drawImage(s.pic, 0, 0); if (y(t) <= H && y(t) >= 0) { x.fillStyle = '#72cc9e'; x.fillRect(0, y(t) - d / 2, W, d); }
 }
 function look(name) {
   const z = got?.ear[2] ?? 0, s = env.view?.far ?? 12, b = env.box, mid = b.map((p, i) => p[0] !== null && p[1] !== null ? (p[0] + p[1]) / 2 : i === 1 ? .8 : (ear[i] + from[i]) / 2);
@@ -121,7 +129,7 @@ function draw(dt) {
 
   // flat faces with the sound on them
   use(field); const f = field.u, kind = g.bullet ? (g.bullet.mach > 1 ? 1 : 2) : 0, long = clamp(eye.far * .0035, .06, .6) / C * 3;
-  gl.uniform3fv(f.ear, E); gl.uniform1i(f.kind, kind); gl.uniform1f(f.t, t); gl.uniform4fv(f.img, g.img); gl.uniform1i(f.images, kind === 2 ? 1 : g.count); gl.uniform1fv(f.way, g.way); gl.uniform1f(f.aimed, g.shot ? 1 : 0); gl.uniform4fv(f.small, g.small); gl.uniform1fv(f.hit, g.hit); gl.uniform1i(f.smalls, kind === 2 ? 0 : g.smalls);
+  gl.uniform3fv(f.ear, E); gl.uniform1i(f.kind, kind); gl.uniform1f(f.t, t); gl.uniform4fv(f.img, g.img); gl.uniform1i(f.images, kind === 2 ? 1 : g.count); gl.uniform1fv(f.way, g.way); gl.uniform1f(f.aimed, g.aimed ?? 0); gl.uniform4fv(f.small, g.small); gl.uniform1fv(f.hit, g.hit); gl.uniform1i(f.smalls, kind === 2 ? 0 : g.smalls);
   gl.uniform1f(f.v, g.bullet?.speed ?? 1); gl.uniform1f(f.lag, g.bullet?.lag ?? 0); gl.uniform1f(f.wide, Math.max(long, 3e-4)); gl.uniform1f(f.full, kind === 0 ? g.loud * (g.blow ? 2.5 : 1 / Math.max(1, big * .12)) : .8); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, wave); gl.uniform1i(f.wave, 0);
   const face = (mid, ax, ay, base, a, fade = 0) => { gl.uniform3fv(f.mid, mid); gl.uniform3fv(f.ax, ax); gl.uniform3fv(f.ay, ay); gl.uniform3fv(f.base, base); gl.uniform1f(f.solidity, a); gl.uniform1f(f.fade, fade); gl.bindVertexArray(flat.vao); gl.drawElements(gl.TRIANGLES, 6, gl.UNSIGNED_INT, 0); };
   const span = i => { const [a, b] = env.box[i], c = i === 2 ? zc : 0; return i === 1 ? [a ?? 0, b ?? (a ?? 0) + 6] : [a ?? c - big, b ?? c + big]; }, [X, Y, Z] = [0, 1, 2].map(span), half = p => (p[1] - p[0]) / 2, mid = p => (p[0] + p[1]) / 2, sound = on => gl.uniform1i(f.kind, on ? kind : 3);
@@ -191,7 +199,7 @@ function take(b) {
   g.count = g.images.length; g.way = new Float32Array(IMG).fill(1); if (g.shot) g.images.forEach((q, i) => { g.way[i] = Math.abs(q[2] - g.from[2]) < 1e-3 || env.box[2][0] === null || Math.abs(((q[2] - g.from[2]) / (2 * (env.box[2][1] - env.box[2][0])) + 1e3) % 1 - .5) > .499 ? 1 : -1; }); g.img = new Float32Array(4 * IMG); g.images.forEach((q, i) => g.img.set(q.slice(0, 4), 4 * i)); if (g.bullet) g.img[0] = g.img[0] || g.bullet.x; if (g.bullet && g.bullet.mach <= 1) g.img.set([g.bullet.x, g.bullet.y, 0, 1]);
   // the small things that matter most for the picture
   const src = g.bullet ? [g.bullet.x, g.bullet.y] : g.from, near = q => g.bullet ? Math.hypot(q[0] - src[0], q[1] - src[1]) : V.len(V.sub(q, src)), pick = g.things.map(q => [q, q[3] / near(q) ** .8 / (3 + Math.abs(q[2] - g.ear[2]))]).sort((a, c) => c[1] - a[1]).slice(0, SMALL).map(q => q[0]);
-  g.smalls = pick.length; g.small = new Float32Array(4 * SMALL); g.hit = new Float32Array(SMALL); pick.forEach((q, i) => { const d = Math.max(near(q), .4); g.small.set([q[0], q[1], q[2], q[3] / 2 * q[4] * (g.bullet ? d ** -.75 : 1 / d) * (g.shot ? aim((q[2] - g.from[2]) / d) : 1)], 4 * i); g.hit[i] = g.bullet ? (q[2] - g.ear[2]) / g.bullet.speed + d * g.bullet.lag : d / C; });
+  g.smalls = pick.length; g.small = new Float32Array(4 * SMALL); g.hit = new Float32Array(SMALL); pick.forEach((q, i) => { const d = Math.max(near(q), .4); g.small.set([q[0], q[1], q[2], q[3] / 2 * q[4] * (g.bullet ? d ** -.75 : 1 / d) * (g.aimed ? aim((q[2] - g.from[2]) / d) : 1)], 4 * i); g.hit[i] = g.bullet ? (q[2] - g.ear[2]) / g.bullet.speed + d * g.bullet.lag : d / C; });
   if (g.wave) { const w = Float32Array.from({ length: LONG }, (_, i) => g.wave[i] ?? 0), soft = (x, k) => { const o = new Float32Array(LONG); let a = 0; for (let i = 0; i < LONG; i++) { a += k * (x[i] - a); o[i] = a; } a = 0; for (let i = LONG - 1; i >= 0; i--) { a += k * (o[i] - a); o[i] = a; } return o; }; g.loud = w.reduce((a, v) => Math.max(a, Math.abs(v)), 1e-9); gl.bindTexture(gl.TEXTURE_2D, wave); [w, soft(w, .4), soft(w, .12)].forEach((r, i) => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i, LONG, 1, gl.RED, gl.FLOAT, r)); }
   got = g; shape(g); $('looks').querySelector('[data-v=gun]').hidden = !g.shot; if (g.shot) g.shot.top = Math.max(g.shot.top, 1); if (fresh) t = start(); t = clamp(t, start(), g.end); numbers();
 }
@@ -200,7 +208,11 @@ function numbers() {
   const g = got, rows = [['Loudest moment at the ear', `${g.peak.toFixed(0)} dB`], ['Direct sound against echoes', g.direct > 60 ? 'no echoes' : `${g.direct > 0 ? '+' : ''}${g.direct.toFixed(1)} dB`], ['First echo after', g.first < 0 ? '-' : `${g.first.toFixed(1)} ms`], ['Echo of the place', g.dies < 0 ? 'none worth measuring' : `${g.dies < .1 ? (g.dies * 1000).toFixed(0) + ' ms' : g.dies.toFixed(2) + ' s'}`]];
   if (g.bullet) { const b = g.bullet; rows.push(['Speed', `${b.speed.toFixed(0)} m/s, ${b.mach.toFixed(2)} x sound`], ['Passes the ear at', `${b.near.toFixed(2)} m`]); if (b.mach > 1) rows.push(['Shock at the ear', `${b.peak < 1000 ? b.peak.toFixed(0) + ' Pa' : (b.peak / 1000).toFixed(1) + ' kPa'}, ${b.long.toFixed(0)} millionths s`], ['Angle of the cone', `${(Math.asin(1 / b.mach) * 180 / Math.PI).toFixed(0)}°`]); }
   if (g.blow) { const b = g.blow; rows.push(['Weight', `${b.mass.toFixed(b.mass < 1 ? 2 : 1)} kg`], ['Largest force', b.force > 2000 ? `${(b.force / 1000).toFixed(1)} kN` : `${b.force.toFixed(0)} N`], ['Touches the ground', `${b.touch.toFixed(1)} ms`], ['Vibration drawn', `x ${Number(thing.grow.toPrecision(2)).toLocaleString('en')}`]); }
-  if (g.shot) { const s = g.shot; rows.push(['Charge leaves with', `${s.speed.toFixed(0)} m/s`], ['after', `${(s.out * 1000).toFixed(2)} ms`], ['Greatest pressure', `${(s.top * 10).toFixed(0)} bar`], ['Pressure as it leaves', `${(s.last * 10).toFixed(0)} bar`], ['Powder burnt inside', `${(s.burnt * 100).toFixed(0)} %`]); }
+  if (g.shot) {
+    const s = g.shot, db = v => v > 0 ? `${v.toFixed(0)} dB` : '-'; rows.push(['Metal alone, at the ear', db(s.metal)]);
+    if (s.fired) rows.push(['Outflowing gas alone', db(s.roar)], ['Charge leaves with', `${s.speed.toFixed(0)} m/s`], ['after the primer', `${((s.out - s.lock) * 1000).toFixed(2)} ms`], ['Greatest pressure', `${(s.top * 10).toFixed(0)} bar`], ['Pressure as it leaves', `${(s.last * 10).toFixed(0)} bar`], ['Powder burnt inside', `${(s.burnt * 100).toFixed(0)} %`], ['Recoil of the free gun', `${s.recoil.toFixed(1)} m/s`]);
+    rows.push(['Hammer falls for', `${(s.lock * 1000).toFixed(1)} ms`], ['The gun bends at', `${s.tones.slice(0, 4).map(f => f.toFixed(0)).join(', ')} Hz`]); if (s.grow === undefined) { let m = 0; for (const v of s.bent) m = Math.max(m, Math.abs(v)); s.grow = m ? .007 / (m * 1e-8) : 0; } rows.push(['Bending drawn', `x ${Number(s.grow.toPrecision(2)).toLocaleString('en')}`]);
+  }
   $('now').tBodies[0].replaceChildren(...rows.map(r => { const o = document.createElement('tr'); r.forEach(v => { const d = document.createElement('td'); d.textContent = v; o.append(d); }); return o; }));
 }
 
@@ -214,6 +226,8 @@ function knobs() {
   $('knobs').replaceChildren(); const old = knob; knob = {};
   if (isGun()) {
     slider('knobs', 'Barrel', 'mm', [150, 900, 5], gun.barrel * 1000, v => { gun.barrel = v / 1000; }); slider('knobs', 'Powder', 'g', [.8, 2.6, .05], gun.powder * 1000, v => { gun.powder = v / 1000; }); slider('knobs', 'Shot and wad', 'g', [18, 50, .5], gun.load * 1000, v => { gun.load = v / 1000; }); slider('knobs', 'Gas that burns on outside', '%', [0, 100, 5], gun.flash * 100, v => { gun.flash = v / 100; });
+    slider('knobs', 'Barrels bent by', 'mm', [0, 2, .05], gun.crooked * 1000, v => { gun.crooked = v / 1000; }); slider('knobs', 'Bore rough by', '1/1000 mm', [0, 60, 1], gun.rough * 1e6, v => { gun.rough = v / 1e6; }); slider('knobs', 'Loose parts', 'g', [0, 150, 5], gun.loose * 1000, v => { gun.loose = v / 1000; });
+    knob.fired = old.fired ?? 1; knob.part = old.part ?? 'all'; for (const [name, key, list] of [['Shell', 'fired', [[1, 'full'], [0, 'already fired: only the hammer']]], ['Hear', 'part', [['all', 'everything'], ['blast', 'blast and pellets'], ['gas', 'outflowing gas'], ['metal', 'hammer and metal']]]]) { const p = document.createElement('label'), o = document.createElement('select'); p.className = 'pick'; p.append(name, o); for (const [v, n] of list) o.append(new Option(n, v, false, v === knob[key])); o.onchange = () => { knob[key] = key === 'fired' ? +o.value : o.value; ask(); }; $('knobs').append(p); }
     const b = document.createElement('button'); b.textContent = "Ear to the shooter's head"; b.onclick = () => { shoulder(); places(); ask(true); }; ['right', 'up', 'back'].forEach((n, i) => slider('knobs', `Muzzle: ${n}`, 'm', reach(i), from[i], v => { from[i] = v; })); $('knobs').append(b); return;
   }
   if (isBullet()) {

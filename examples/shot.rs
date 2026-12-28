@@ -1,7 +1,7 @@
 //! cargo run --release --example shot [key=value ...]: one shot of the sawn-off shotgun, its numbers and its blast as text.
-use engine_sim::{json::Json, shot};
+use engine_sim::{json::Json, shot, steel};
 fn main() {
-    let mut j = Json::parse("{}").unwrap();
+    let mut j = Json::parse(include_str!("../guns/shotgun.json")).unwrap();
     for a in std::env::args().skip(1) { if let Some((k, v)) = a.split_once('=') { j.set(k, v.parse::<f64>().unwrap().into()).unwrap(); } }
     let t = std::time::Instant::now();
     let g = shot::Gun::new(&j).unwrap();
@@ -15,6 +15,17 @@ fn main() {
     for (n, c, r) in [("ahead 1 m", 1.0, 1.0), ("beside 1 m", 0.0, 1.0), ("ear 0.8 m", -0.95, 0.8), ("behind 1 m", -1.0, 1.0), ("beside 10 m", 0.0, 10.0), ("beside 50 m", 0.0, 50.0)] {
         let w = shot::blast_at(&s, c, r, 192e3); eprintln!("{n:12} {:.1} dB", db(peak(&w) / r));
     }
-    eprintln!("rest {:.0} dB at 1 m", 20.0 * (s.rest.iter().fold(0f32, |a, v| a.max(v.abs())) as f64 / 2e-5).log10());
+let level = |x: &[f32], a: f64, b: f64| { let y = &x[(a * 48e3) as usize..((b * 48e3) as usize).min(x.len())]; db((y.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / y.len() as f64).sqrt()) };
+    let top = |x: &[f32]| db(x.iter().fold(0f32, |a, v| a.max(v.abs())) as f64);
+    eprintln!("jet {:.0} dB at 1 m", top(&s.jet));
+    for fired in [true, false] { for (k, v) in [("", 0.0), ("only", 1.0), ("only", 2.0), ("only", 3.0), ("only", 4.0), ("only", 5.0), ("rough", 0.0), ("rough", 3e-5), ("crooked", 0.0), ("oval", 0.0)] {
+        let mut j = j.clone();
+        let part = ["", "bend", "pull", "wall", "back", "loose"][if k == "only" { v as usize } else { 0 }];
+        if k == "only" { j.set(k, part.into()).unwrap(); } else if !k.is_empty() { j.set(k, v.into()).unwrap(); }
+        let idle = shot::dry(&g);
+        let m = steel::ring(&g, &j, if fired { &s } else { &idle }, 0.3, fired);
+        eprintln!("{} {k:8}{part:6}{v:8} peak {:.0} dB; rms 0-3 ms {:.0}, 3-6 {:.0}, 6-12 {:.0}, 20-40 {:.0}, 80-120 {:.0}; recoil {:.1} m/s", if fired { "fired" } else { "dry  " }, top(&m.sound), level(&m.sound, 0.0, 0.003), level(&m.sound, 0.003, 0.006), level(&m.sound, 0.006, 0.012), level(&m.sound, 0.02, 0.04), level(&m.sound, 0.08, 0.12), m.recoil);
+    } }
+
     for v in &s.blast { println!("{v:.2}"); }
 }

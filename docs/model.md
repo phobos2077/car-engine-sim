@@ -152,9 +152,24 @@ One gas flow from the breech to 1.1 m beyond the muzzle: layers of gas that move
 | Blast | what the flow gives 0.6 m from the muzzle, with suction phase and second shock; a share of the gas (`flash`) burns on in the air within about 1 ms |
 | Direction | Fansler's law for guns: pressure and length grow towards the front (11 dB between front and side, 18 between front and back); below 220 Hz the same all around |
 | Way to the ear | fronts steepen and waves grow longer with their own pressure (weak shocks), then the mirror images, bushes and fronts of the place, each with the blast of its direction |
-| Jet, recoil, steel | noise of the outflowing gas (1 / 300 of its power), the gun thrown back as a dipole, bending tones of the barrels (`steel`: Hz, damping, strength) |
+| Jet | noise of the outflowing gas (1 / 300 of its power) |
 | Pellets | their shocks while faster than sound (a few metres for buckshot) |
 
 Sawn-off 12 gauge, 305 mm, 34.5 g: 70 MPa, 356 m/s, 13 MPa behind the charge as it leaves; 159 dB at the shooter's ear, 165 beside the muzzle at 1 m, 142 at 10 m. Long barrel (660 mm): about 400 m/s and 4 dB quieter. Tone against recordings of shotguns: within about 5 dB from 60 Hz to 16 kHz; recordings are far more evened out in loudness.
 
-Chosen, not derived: burning speed and starting room (set for the pressure and speed of ordinary 00 buck), `flash`, share of the jet that becomes noise, strength of the steel's tones. Not in it: hammer and primer, the wad's flight, the flash's light, the shadow of the shooter's head and body.
+### The metal (`steel.rs`)
+
+Times count from the moment the sear lets the hammer go; the primer follows after 3.2 ms.
+
+| Part | How |
+|---|---|
+| Bending | stock, action and barrels as a free beam of 30 pieces (Timoshenko), up and sideways; sound of a swinging rod in air |
+| Stretching | the same beam lengthwise |
+| Walls | the barrel goes oval, 8 shapes along its length |
+| What drives it | hammer (0.4 J, three bounces), breech pressure above the middle of the gun, the charge in a bent bore, gas in a bent and oval pipe, the wad scraping over a rough skin |
+| Recoil | the whole gun thrown back, as a dipole |
+| Loose parts | three small masses with play that hit their stops and ring (triggers, lever, second lock, latch) |
+
+At 1 m from a shot: metal 119 dB, jet 150 dB, blast 165 dB beside the muzzle. Loose parts are the loudest metal, then recoil and bending. Falling on an empty shell the hammer gives 108 dB. Bore roughness of 6 thousandths of a millimetre changes the total by less than 1 dB, 30 thousandths by about 2 dB; bend and ovality by less than 1 dB.
+
+Chosen, not derived: burning speed and starting room (set for the pressure and speed of ordinary 00 buck), `flash`, share of the jet that becomes noise, damping of the metal, length of the hammer's blow, mass, play and tones of the loose parts. No measurement of a real gun's metal was at hand to check these. Not in it: the primer's own crack, the wad's flight, the shadow of the shooter's head and body.

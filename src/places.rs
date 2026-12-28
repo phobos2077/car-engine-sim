@@ -7,6 +7,7 @@ use crate::ear::heard_after;
 use crate::json::Json;
 use crate::noise::Rng;
 use crate::shot::{self, Gun, Shot};
+use crate::steel;
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 
@@ -362,7 +363,7 @@ fn num(v: f64) -> Json { if v.is_finite() { ((v * 1e5).round() / 1e5).into() } e
 fn nums(v: &[f64]) -> Json { Json::Arr(v.iter().map(|&v| num(v)).collect()) }
 
 /// Question: {environment, source, ear: [x, y, z], from: [x, y, z], speed, tilt, ground, true_ear}. `true_ear`: 1 = as the ear hears it, 2 = natural tone with less distance between loud and quiet. `source`: pulse, rifle, pistol,
-/// revolver, drum, pot, grenade, or gun with its data in `gun` (muzzle at `from`, points along +z). Bullets fly along +z at the x and y of `from`. Answer: length of a JSON head (u32), the head,
+/// revolver, drum, pot, grenade, or gun with its data in `gun` (muzzle at `from`, points along +z; `fired` 0 = the hammer falls on an empty shell; `part`: all, blast, gas or metal). Bullets fly along +z at the x and y of `from`. Answer: length of a JSON head (u32), the head,
 /// then f32 at 48 kHz: `n` samples of the whole sound (Pa), `n` without echoes, and both again as they are to be played.
 pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     let env = q.at("environment").ok_or("environment expected")?;
@@ -372,6 +373,7 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     for v in [&mut ear, &mut src] {
         for i in 0..3 { v[i] = v[i].clamp(p.a[i].map_or(-80.0, |a| a + 0.05), p.b[i].map_or(80.0, |b| b - 0.05)); }
     }
+    let peak = |x: &[f64]| 20.0 * (x.iter().fold(1e-9f64, |a, v| a.max(v.abs())) / 2e-5).log10();
     let secs = env.f_or("secs", 1.0).clamp(0.1, 3.0);
     let (kind, n) = (q.s("source"), (secs * FS) as usize);
     let (mut marks, mut head) = (vec![], vec![("ear", nums(&ear)), ("from", nums(&src))]);
@@ -411,29 +413,47 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     } else if kind == "gun" {
         let j = q.at("gun").ok_or("gun expected")?;
         let g = Gun::new(j)?;
-        let s = shot::fire(&g, 0.04);
+        let (fired, part) = (q.f_or("fired", 1.0) > 0.0, q.at("part").and_then(|v| v.str()).unwrap_or("all"));
+        let on = |n: &str| part == "all" || part == n;
+        let s = if fired { shot::fire(&g, 0.04) } else { shot::dry(&g) };
+        let metal = steel::ring(&g, j, &s, secs.min(0.8), fired);
         zero = 0.0;
         let (hits, im) = from_point(&p, src, ear, false, secs, 400.0, &mut marks);
         marks.iter_mut().for_each(|m| m.t += s.out);
         let near = dist(src, ear).max(0.15);
         let first = [Hit { turn: turn((ear[2] - src[2]) / near), t: near / C, g: [1.0 / near; 2], long: 0.0, way: near }];
-        let own = spectrum(&s.rest, n);
-        let shocks = from_pellets(&p, &g, j, &s, src, ear, &mut marks);
-        let sum = |hits: &[Hit], shocks: &[Hit]| -> Vec<f64> {
-            let (a, b, c) = (render(hits, 2, 2 * n, None, Some(&s)), render(hits, 1, n, Some(&own), None), render(shocks, 2, 2 * n, None, None));
-            a.iter().zip(b).zip(c).map(|((a, b), c)| a + b + c).collect()
+        let shocks = if fired && on("blast") { from_pellets(&p, &g, j, &s, src, ear, &mut marks) } else { vec![] };
+        // the metal sounds from the middle of the gun, the gas from the muzzle
+        let mid = [src[0], src[1], src[2] - 0.6 * g.barrel];
+        let (body, _) = from_point(&p, mid, ear, false, secs, 90.0, &mut vec![]);
+        let close = dist(mid, ear).max(0.15);
+        let body1 = [Hit { turn: 0, t: close / C, g: [1.0 / close; 2], long: 0.0, way: close }];
+        let (gas, iron) = (if on("gas") { &s.jet[..] } else { &[] }, if on("metal") { &metal.sound[..] } else { &[] });
+        let (gas, iron) = (spectrum(gas, n), spectrum(iron, n));
+        let sum = |hits: &[Hit], body: &[Hit], shocks: &[Hit]| -> Vec<f64> {
+            let mut a = render(shocks, 2, 2 * n, None, None);
+            let mut more = |b: Vec<f64>| a.iter_mut().zip(b).for_each(|(a, b)| *a += b);
+            if fired && on("blast") { more(render(hits, 2, 2 * n, None, Some(&s))); }
+            if fired && on("gas") { more(render(hits, 1, n, Some(&gas), None)); }
+            if on("metal") { more(render(body, 1, n, Some(&iron), None)); }
+            a
         };
         let straight: Vec<Hit> = shocks.iter().filter(|h| h.way == 0.5).map(|h| Hit { ..*h }).collect();
-        all = sum(&hits, &shocks);
-        dry = sum(&first, &straight);
+        all = sum(&hits, &body, &shocks);
+        dry = sum(&first, &body1, &straight);
         images = im;
         release = 0.02;
         let steps = ((s.out + 4e-3) / shot::STEP) as usize;
         let ints = |x: &[f32]| Json::Arr(x.iter().map(|&v| ((v as f64 / 1e3).round()).into()).collect());
         head.push(("shot", Json::obj(vec![("speed", num(s.speed)), ("top", num(s.top / 1e6)), ("last", num(s.last / 1e6)), ("out", num(s.out)), ("burnt", num(s.burnt)), ("step", shot::STEP.into()), ("places", (shot::PLACES as f64).into()), ("view", shot::VIEW.into()), ("barrel", num(g.barrel)), ("bore", num(g.bore)),
             ("breech", nums(&s.breech.iter().take(steps).map(|p| p / 1e6).collect::<Vec<_>>())), ("charge", nums(&s.charge[..steps.min(s.charge.len())])), ("edge", nums(&s.edge[..steps.min(s.edge.len())])), ("map", ints(&s.map[..(steps * shot::PLACES).min(s.map.len())])),
-            ("drag", num(j.f_or("pellet_drag", 0.0))), ("pellets", num(g.pellets)), ("spread", num(j.f_or("spread_deg", 0.0)))])));
-        head.push(("wave", nums(&shot::blast_at(&s, 0.0, 2.0, FS / 4.0).into_iter().take(1200).collect::<Vec<_>>())));
+            ("drag", num(j.f_or("pellet_drag", 0.0))), ("pellets", num(g.pellets)), ("spread", num(j.f_or("spread_deg", 0.0))), ("fired", (fired as u8 as f64).into()), ("lock", num(s.lock)), ("recoil", num(metal.recoil)), ("tones", nums(&metal.tones.iter().take(6).map(|f| f.round()).collect::<Vec<_>>())),
+            ("metal", num(peak(&metal.sound.iter().map(|&v| v as f64 / close).collect::<Vec<_>>()))), ("roar", num(peak(&s.jet.iter().map(|&v| v as f64 / near).collect::<Vec<_>>()))), ("look", steel::LOOK.into()), ("beam", nums(&metal.places)),
+            ("bent", Json::Arr(metal.bent.iter().map(|&v| ((v as f64 * 1e8).round()).into()).collect()))])));
+        // what the page draws as waves: the blast, or the metal when that is all there is
+        let steel_only = !fired || part == "metal";
+        head.push(("wave", nums(&if steel_only { metal.sound.chunks(4).take(3000).map(|c| c.iter().map(|&v| v as f64).sum::<f64>() / c.len() as f64).collect::<Vec<_>>() } else { shot::blast_at(&s, 0.0, 2.0, FS / 4.0).into_iter().take(1200).collect() })));
+        head.push(("aimed", (!steel_only as u8 as f64).into()));
     } else {
         let thing: Option<Blow> = if kind == "pulse" { None } else {
             Some(blow(kind, q.s("ground"), q.f_or("tilt", 20.0), if kind == "grenade" { [150.0, 60.0, 260.0] } else { [0.0, 0.0, 12.0] }, q.f_or("speed", 3.4).clamp(0.2, 12.0), secs.min(1.5), 11).ok_or("unknown source")?)
@@ -468,7 +488,6 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     let (t5, t25) = (time(-5.0), time(-25.0));
     let sum = |x: &[f64]| x.iter().map(|v| v * v).sum::<f64>().max(1e-30);
     let echo = sum(&all.iter().zip(&dry).map(|(a, d)| a - d).collect::<Vec<_>>());
-    let peak = |x: &[f64]| 20.0 * (x.iter().fold(1e-9f64, |a, v| a.max(v.abs())) / 2e-5).log10();
     marks.sort_by(|a, b| a.t.total_cmp(&b.t));
     let firsts = marks.iter().filter(|m| m.n > 0).map(|m| m.t).fold(1e9, f64::min) - marks.iter().filter(|m| m.n == 0).map(|m| m.t).fold(1e9, f64::min);
     marks.sort_by(|a, b| b.g.total_cmp(&a.g));

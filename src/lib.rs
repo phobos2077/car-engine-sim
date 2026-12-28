@@ -18,6 +18,7 @@ pub mod server;
 pub mod shot;
 pub mod sim;
 pub mod starter;
+pub mod steel;
 pub mod starter_set;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;

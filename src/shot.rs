@@ -1,8 +1,8 @@
 //! A shot: powder burns behind the charge, pushes it and the air before it through the barrel, and the hot gas bursts out behind
 //! it. One gas flow from the breech to the open air: cells that move with the gas (Lagrange) in a tube that widens into a sphere
-//! at the muzzle, shocks by artificial viscosity (von Neumann, Richtmyer). Then what the steel and the outflowing jet add.
+//! at the muzzle, shocks by artificial viscosity (von Neumann, Richtmyer). Then the noise of the outflowing jet. The metal is in `steel.rs`.
 use crate::json::Json;
-use crate::noise::{Rng, Turb};
+use crate::noise::Turb;
 use std::f64::consts::{PI, TAU};
 
 const P0: f64 = 101_325.0;
@@ -14,13 +14,13 @@ const VIS: f64 = 0.3;
 pub const NEAR: f64 = 0.6;
 pub const RATE: f64 = 192e3;
 
-pub struct Gun { pub bore: f64, pub barrel: f64, pub powder: f64, pub load: f64, pub pellets: f64, pub pellet_d: f64, pub flash: f64, pub burn: f64, pub force: f64, pub room: f64, pub start: f64, pub mass: f64, pub steel: Vec<[f64; 3]> }
+pub struct Gun { pub bore: f64, pub barrel: f64, pub powder: f64, pub load: f64, pub pellets: f64, pub pellet_d: f64, pub flash: f64, pub burn: f64, pub force: f64, pub room: f64, pub start: f64, pub mass: f64, pub lock: f64 }
 impl Gun {
     pub fn new(j: &Json) -> Result<Gun, String> {
         let g = Gun {
             bore: j.f_or("bore", 0.0185), barrel: j.f_or("barrel", 0.305), powder: j.f_or("powder", 0.0019), load: j.f_or("load", 0.0345), pellets: j.f_or("pellets", 9.0), pellet_d: j.f_or("pellet_d", 0.0084),
             flash: j.f_or("flash", 0.3), burn: j.f_or("burn", 0.9), force: j.f_or("force", 1.0e6), room: j.f_or("room", 5e-6), start: j.f_or("start", 3e6), mass: j.f_or("mass", 2.3),
-            steel: j.at("steel").map_or(vec![], |s| s.arr().iter().filter_map(|m| <[f64; 3]>::try_from(m.arr().iter().filter_map(|v| v.num()).collect::<Vec<_>>()).ok()).collect()),
+            lock: j.f_or("lock", 0.0032).clamp(0.0, 0.02),
         };
         let ok = (0.004..0.03).contains(&g.bore) && (0.04..1.2).contains(&g.barrel) && (1e-4..0.01).contains(&g.powder) && (1e-3..0.1).contains(&g.load) && g.room > g.powder / 1600.0 * 1.15 && (0.0..=1.0).contains(&g.flash);
         if ok { Ok(g) } else { Err("this gun cannot be calculated".into()) }
@@ -30,13 +30,15 @@ impl Gun {
 pub struct Shot {
     /// overpressure (Pa) at `NEAR` m from the muzzle, as if it went out equally in all directions
     pub blast: Vec<f64>,
-    /// everything else, at 48 kHz, as Pa at 1 m: jet, steel, recoil of the gun
-    pub rest: Vec<f32>,
+    /// the outflowing gas, at 48 kHz, Pa at 1 m
+    pub jet: Vec<f32>,
+    /// when the hammer reaches the primer (s)
+    pub lock: f64,
     pub speed: f64,
     /// greatest pressure at the breech (Pa), pressure behind the charge as it leaves
     pub top: f64,
     pub last: f64,
-    /// when the charge leaves the muzzle (s after the primer); every sound counts from the primer
+    /// when the charge leaves the muzzle (s); every time counts from the moment the sear lets the hammer go
     pub out: f64,
     /// share of the powder burnt inside
     pub burnt: f64,
@@ -93,7 +95,7 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
     let (mut heavy, mut gone) = (g.load, false);
     let (mut sx, mut su) = (x[front], 0.0);      // the charge by itself once it is out
     let (mut t, mut next, mut look) = (0.0f64, 0.0f64, 0.0f64);
-    let mut s = Shot { blast: vec![], rest: vec![], speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
+    let mut s = Shot { blast: vec![], jet: vec![], lock: g.lock, speed: 0.0, top: 0.0, last: 0.0, out: 0.0, burnt: 0.0, breech: vec![], charge: vec![], map: vec![], edge: vec![] };
     let mut jet: Vec<(f64, f64, f64)> = vec![];      // time, power (W), speed of the outflow
     let mut push = 0.0;      // outer edge: what a spherical wave adds to u = p / rho c
     let mut live = front + 6;      // nothing has moved beyond
@@ -235,52 +237,39 @@ pub fn fire(g: &Gun, secs: f64) -> Shot {
             look += STEP;
         }
     }
-    s.rest = rest(g, &s, &jet, secs);
+    // before that the hammer falls and nothing flows
+    let (a, b) = ((g.lock * RATE).round() as usize, (g.lock / STEP).round() as usize);
+    s.blast.splice(0..0, vec![0.0; a]);
+    s.breech.splice(0..0, vec![P0; b]);
+    s.charge.splice(0..0, vec![base; b]);
+    s.edge.splice(0..0, vec![base; b]);
+    s.map.splice(0..0, vec![P0 as f32; b * PLACES]);
+    s.out += g.lock;
+    jet.iter_mut().for_each(|q| q.0 += g.lock);
+    s.jet = roar(g, &jet, secs + g.lock);
     s
 }
 
-/// The jet roars while the barrel empties; the gun is thrown back; its barrels ring.
-fn rest(g: &Gun, s: &Shot, jet: &[(f64, f64, f64)], secs: f64) -> Vec<f32> {
-    const UP: usize = 4;
-    let fs = 48e3 * UP as f64;
-    let n = (secs.max(0.6) * fs) as usize;
-    let (mut noise, mut rng) = (Turb::new(21), Rng::new(22));
-    let a0 = PI * g.bore * g.bore / 4.0;
-    let mut modes: Vec<[f64; 4]> = g.steel.iter().map(|m| [m[0] * (1.0 + 0.01 * rng.gauss()), m[1], m[2], 0.0]).collect();
-    let mut state = vec![[0.0f64; 2]; modes.len()];
-    for (k, m) in modes.iter_mut().enumerate() { m[3] = if k % 2 == 0 { 1.0 } else { -1.0 }; }
-    let volume = g.mass / 5200.0;
-    let (mut a1, mut low, mut j) = (0.0, 0.0, 0);
-    let mut out = vec![0.0f64; n];
-    for (i, o) in out.iter_mut().enumerate() {
+/// The hammer falls on an empty shell: nothing flows.
+pub fn dry(g: &Gun) -> Shot {
+    let n = ((g.lock + 0.004) / STEP) as usize;
+    Shot { blast: vec![0.0; 64], jet: vec![], lock: g.lock, speed: 0.0, top: P0, last: P0, out: g.lock, burnt: 0.0, breech: vec![P0; n], charge: vec![0.0; n], map: vec![P0 as f32; n * PLACES], edge: vec![0.0; n] }
+}
+
+/// The jet roars while the barrel empties: Pa at 1 m, 48 kHz.
+fn roar(g: &Gun, jet: &[(f64, f64, f64)], secs: f64) -> Vec<f32> {
+    let fs = RATE;
+    let mut noise = Turb::new(21);
+    let mut j = 0;
+    let out: Vec<f64> = (0..(secs * fs) as usize).map(|i| {
         let t = i as f64 / fs;
-        // jet: about 1 in 300 of its power, less when it is slow, at a Strouhal number of 0.2
         while j + 1 < jet.len() && jet[j + 1].0 < t { j += 1; }
-        if let Some(&(t0, w, u)) = jet.get(j).filter(|q| t >= q.0 && t < q.0 + 2.0 * STEP) {
-            let _ = t0;
-            let loss = 3e-3 * (u / 700.0).min(1.0).powi(3);
-            *o += (w * loss * RHO * C / (4.0 * PI)).sqrt() * noise.get((0.2 * u / g.bore).clamp(300.0, 20e3), 1.0 / fs);
-        }
-        // recoil: the force on the breech; the whole gun is a dipole of its volume
-        let k = t / STEP;
-        let force = s.breech.get(k as usize).map_or(0.0, |p| { let q = s.breech.get(k as usize + 1).unwrap_or(p); (p + (q - p) * k.fract() - P0).max(0.0) * a0 });
-        let acc = force / g.mass;
-        let whole = RHO / (4.0 * PI * C) * 1.5 * volume * (acc - a1) * fs;
-        a1 = acc;
-        low += (1.0 - (-TAU * 2500.0 / fs).exp()) * (whole - low);
-        *o += low;
-        // barrels: struck by the hammer before the primer goes off is left out; the recoil bends them, and lets go at the end
-        for (m, q) in modes.iter().zip(state.iter_mut()) {
-            let w = TAU * m[0];
-            let c = force * 0.02 * m[3] - 2.0 * m[1] * w * q[1] - w * w * q[0];
-            q[1] += c / fs;
-            q[0] += q[1] / fs;
-            *o += m[2] * c;
-        }
-    }
-    // to 48 kHz
-    let h: Vec<f64> = (-32i32..=32).map(|i| { let (t, f) = (i as f64, 0.11); (if i == 0 { 2.0 * f } else { (TAU * f * t).sin() / (PI * t) }) * (0.5 + 0.5 * (PI * t / 33.0).cos()) }).collect();
-    (0..n / UP).map(|k| h.iter().enumerate().map(|(i, g)| (UP * k + i).checked_sub(32).and_then(|j| out.get(j)).map_or(0.0, |v| g * v)).sum::<f64>() as f32).collect()
+        // about 1 in 300 of its power, less when it is slow, at a Strouhal number of 0.2
+        jet.get(j).filter(|q| t >= q.0 && t < q.0 + 2.0 * STEP).map_or(0.0, |&(_, w, u)| {
+            (w * 3e-3 * (u / 700.0).min(1.0).powi(3) * RHO * C / (4.0 * PI)).sqrt() * noise.get((0.2 * u / g.bore).clamp(300.0, 20e3), 1.0 / fs)
+        })
+    }).collect();
+    crate::steel::down(&out)
 }
 
 /// How the blast goes out at an angle to the barrel (cosine): Fansler's measured law for guns, against the mean over the sphere.
