@@ -105,6 +105,8 @@ pub struct Cyl {
     yv: f64,
     lift: [f64; 2],
     impact: [Impact; 2],
+    /// hard touches of valves and piston skirt
+    tick: [Tick; 3],
     noise: [Turb; 2],
     pub work: f64,
     pub imep: f64,
@@ -195,6 +197,8 @@ pub struct Structure {
     /// starter motor with its gear and the bell housing; what of it goes into floor and firewall
     case: Bank,
     tunnel: Bank,
+    /// small hard parts (`mech.hard`)
+    small: Option<Bank>,
 }
 impl Structure {
     /// `f`: per cylinder gas force and slap, two valves per cylinder, timing 2, blower, starter 2, torque, heave, gas on the pipe,
@@ -222,6 +226,10 @@ impl Structure {
         }
         ch[11] = self.case.step();
         ch[12] = self.tunnel.step();
+        if let Some(b) = &mut self.small {
+            for (k, &x) in f[i + 3 + FORCES..].iter().enumerate() { if x != 0.0 { b.push(k, x); } }
+            ch[2] += b.step();
+        }
     }
 }
 
@@ -296,6 +304,8 @@ pub struct Engine {
     /// metal parts; taken out by the live view, which calculates them on another thread from `forces`
     pub structure: Option<Structure>,
     pub forces: Vec<f64>,
+    ticks: usize,
+    tick_rng: Rng,
     /// what shakes the block, mean over the output step: torque, heave
     shake: [f64; 2],
     odd_mass: Vec<f64>,
@@ -419,7 +429,7 @@ impl Engine {
                     off: off[i], m, e: m * gas.u(400.0), air: m, fuel: 0.0, v, p: P0, t: 400.0, vc: vc * (1.0 + 0.3 * tol * rng.gauss()), phi,
                     burn_fuel: 0.0, burn_at: 0.0, burn_len: 1.0, burnt: 0.0, burning: false, armed: false, rough: Turb::new(rng.next()), h: 100.0,
                     tol_mix: 1.0 + tol * rng.gauss(), tol_burn: 1.0 + tol * rng.gauss(), lash: [lash * (1.0 + 0.25 * rng.gauss()).max(0.3), lash * (1.0 + 0.25 * rng.gauss()).max(0.3)],
-                    misfires: 0, cycles: 0, residual: 0.0, p_max: 0.0, p_max_run: 0.0, y: 0.0, yv: 0.0, lift: [0.0; 2], impact: [Impact::default(); 2],
+                    misfires: 0, cycles: 0, residual: 0.0, p_max: 0.0, p_max_run: 0.0, y: 0.0, yv: 0.0, lift: [0.0; 2], impact: [Impact::default(); 2], tick: [Tick::default(); 3],
                     noise: [Turb::new(rng.next()), Turb::new(rng.next())], work: 0.0, imep: 0.0,
                 }
             })
@@ -537,6 +547,11 @@ impl Engine {
         let tunnel = ModeSet { modes: ModeSet::plate(40, 90.0, 2600.0, (0.04, 0.09), 14.0, 0.06 * share, &mut sr) };
         let tunnel = Bank::new(&tunnel, FORCES, dt, &mut sr);
 
+        let hard = c.f_or("mech.hard", 0.0);
+        let mut hr = Rng::new(ms + 2000);
+        let small = (hard > 0.0).then(|| Bank::new(&crate::mech::small_parts(hard, 18e3f64.min(0.42 / dt), &mut hr), 3 * n, dt, &mut hr));
+        let ticks = if small.is_some() { 3 * n } else { 0 };
+
         let mut turb = vec![];
         for (net, k, cnt) in (0..spec_i.len()).map(|k| (0, k, intake.pipes[k].n)).chain((0..spec_e.len()).map(|k| (1, k, exhaust.pipes[k].n))) {
             // bends and joints: one turbulent station every 0.35 m
@@ -578,7 +593,7 @@ impl Engine {
             adiabatic: c.f_or("adiabatic", 0.0) > 0.0, blowby: c.f_or("blowby_area", 0.6e-6), amb, noz: Nozzle::new(1.33), rng,
             starter: Starter::new(c, seed + 80), starter_on: 0.0, starter_f: [0.0; FORCES],
             leak: c.at("starter.leak").map(|v| v.arr().iter().filter_map(|x| x.num()).collect()).unwrap_or_default(),
-            structure: Some(Structure { banks, body: Body::new(c, dt), case, tunnel }), forces: vec![0.0; 4 * n + 8 + FORCES], shake: [0.0; 2], odd_mass, bends, chain: Turb::new(seed + 77), turb, thr_noise: Turb::new(seed + 78),
+            structure: Some(Structure { banks, body: Body::new(c, dt), case, tunnel, small }), forces: vec![0.0; 4 * n + 8 + FORCES + ticks], ticks, tick_rng: hr, shake: [0.0; 2], odd_mass, bends, chain: Turb::new(seed + 77), turb, thr_noise: Turb::new(seed + 78),
             k_valve_noise: c.f_or("noise.valve_jet", 0.05), k_pipe_noise: c.f_or("noise.pipe", 0.05), k_thr_noise: c.f_or("noise.throttle", 0.05), k_jet: c.f_or("noise.exit_jet", 2e-5),
             spark_ring: 0.0, spark_v: 0.0, ch: vec![0.0; nc], ch_names, tick: 0, share: 1.0, max_cfl: 0.0, sum: Balance::default(),
         };
@@ -975,10 +990,12 @@ impl Engine {
                     // lands on its seat with the speed of the cam's closing ramp
                     let sp = (l0 - l) / dt;
                     y.impact[v].hit(vv.mass * sp * 1.4, 9e-5);
+                    if self.ticks > 0 { y.tick[v].hit(vv.mass * sp * 1.4, &mut self.tick_rng); }
                 } else if l0 <= 0.0 && l > 0.0 && l0 > -1.0 && dth > 0.0 {
                     // lash taken up: rocker meets stem
                     let sp = (l - l0) / dt;
                     y.impact[v].hit(0.35 * vv.mass * sp.min(3.0), 1.2e-4);
+                    if self.ticks > 0 { y.tick[v].hit(0.35 * vv.mass * sp.min(3.0), &mut self.tick_rng); }
                 }
                 y.lift[v] = l;
             }
@@ -998,6 +1015,8 @@ impl Engine {
                 let wall = if over > 0.0 { -y.y.signum() * 3.0e7 * over - 8.0e3 * y.yv } else { -150.0 * y.yv };
                 y.yv += (side + wall) / self.m_rec * dt;
                 y.y += y.yv * dt;
+                // the skirt meets the wall through oil: a small part of the blow is hard
+                if self.ticks > 0 && over <= 0.0 && y.y.abs() > 0.5 * self.clearance { y.tick[2].hit(0.02 * self.m_rec * y.yv.abs(), &mut self.tick_rng); }
                 self.forces[self.cyl.len() + i] += 0.6 * wall * self.share;
             }
         }
@@ -1114,7 +1133,8 @@ impl Engine {
         self.starter_f = [0.0; FORCES];
         self.forces[m + 3] = teeth;
         self.forces[m + 4] = gear + knock;
-        self.forces[m + 8..].copy_from_slice(&[teeth, gear, rotor, knock]);
+        self.forces[m + 8..m + 8 + FORCES].copy_from_slice(&[teeth, gear, rotor, knock]);
+        if self.ticks > 0 { for (i, y) in self.cyl.iter_mut().enumerate() { for k in 0..3 { self.forces[m + 8 + FORCES + 3 * i + k] = y.tick[k].step(dt); } } }
         let _ = ctl;
         // spark: decaying ring of the discharge path
         self.spark_ring += self.spark_v * 0.6;

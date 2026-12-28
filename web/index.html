@@ -65,6 +65,10 @@ a { color: #ffb27a; }
   <h2>Listening</h2>
   <div class="row"><span>Place</span><div><select id="place"><option value="street">Street, beside the car</option><option value="far">Street, 15 m behind</option><option value="cabin">Driver's seat</option><option value="open">Open ground</option></select></div></div>
   <label class="mix">Volume<input type="range" id="vol" min="0" max="1" step=".01" value="1"></label>
+  <label class="c"><input type="checkbox" id="cuts" checked> Recorder clips at <output id="clipped"></output></label>
+  <input type="range" id="clip" min="80" max="135" step="1" style="width:100%" aria-label="Level at which the recording is full" title="Louder than this is cut off, as in a real recording. Unticked: loud moments are turned down softly, as before.">
+  <label class="c" title="Valves, springs and piston skirts as small hard parts that tick. Rebuilds the engine."><input type="checkbox" id="hard" checked> Hard metal parts</label>
+  <label class="c" title="Ledges and posts throw sound back too; late echoes blur into each other."><input type="checkbox" id="blur" checked> Blurred street echoes</label>
   <div id="mix"></div>
   <h2>Engine data</h2>
   <div class="row"><span>Engine</span><div><select id="engine" style="max-width:230px"></select></div></div>

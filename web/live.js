@@ -1,6 +1,6 @@
 // The page: takes the stream apart, keeps picture and sound at the same moment, sends what the driver does.
 import { Scene } from './scene.js';
-import { Sound } from './sound.js';
+import { Sound, CLIP } from './sound.js';
 import * as panel from './panel.js';
 import { link, inBrowser } from './link.js';
 
@@ -50,13 +50,13 @@ function tell() { if (on) link.control({ ...wish, played: Math.max(0, sound.now(
 setInterval(tell, 40);
 
 // ---- what is asked for
-const build = () => { const e = JSON.parse(JSON.stringify(file)); for (const [p, v] of Object.entries(changed)) panel.put(e, p, v); if ($('grid').value) e.grid = JSON.parse($('grid').value); return e; };
+const build = () => { const e = JSON.parse(JSON.stringify(file)); for (const [p, v] of Object.entries(changed)) panel.put(e, p, v); if ($('grid').value) e.grid = JSON.parse($('grid').value); e.mech ??= {}; if (!('mech.hard' in changed)) panel.put(e, 'mech.hard', $('hard').checked ? 1 : 0); return e; };
 let wait = 0;
 function apply(p, v) { if (v === undefined) delete changed[p]; else changed[p] = v; $('reset').disabled = !Object.keys(changed).length; clearTimeout(wait); wait = setTimeout(() => { note('Building the engine …'); link.change(build()).catch(() => {}); }, 250); }
 let asked = 0;
 async function listen() {
   const p = $('place').value, me = ++asked, L = meta.engine.listener, pos = p === 'far' ? [-4, 1.6, 16] : L.pos; scene.ears = [p === 'cabin' ? [-.38, 1.17, .36] : pos];
-  try { const b = await link.responses(meta.engine, pos, L.ground, p === 'far' ? 'street' : p); if (me === asked) sound.responses(b, p); } catch (e) { if (me === asked) note('Sound from this place failed: ' + e.message); }
+  try { const b = await link.responses(meta.engine, pos, L.ground, p === 'far' || p === 'street' ? $('blur').checked ? 'blur' : 'street' : p); if (me === asked) sound.responses(b, p); } catch (e) { if (me === asked) note('Sound from this place failed: ' + e.message); }
 }
 function press(box, v) { for (const b of $(box).children) b.setAttribute('aria-pressed', b.dataset.v === String(v)); }
 function key() { $('key').setAttribute('aria-pressed', !!wish.ignition); }
@@ -74,7 +74,9 @@ addEventListener('keyup', e => { if (e.code === 'KeyW') { floor = false; gas(); 
 addEventListener('blur', () => { if (floor) { floor = false; gas(); } if (wish.brake) brake(0); });
 const hold = () => { $('hval').textContent = $('dyno').value + ' rpm'; wish.dyno = $('hold').checked ? +$('dyno').value : 0; tell(); }; $('hold').onchange = hold; $('dyno').oninput = hold;
 $('vol').oninput = () => sound.setVolume(+$('vol').value);
-$('place').onchange = () => { listen(); };
+const clip = v => { if (v) $('clip').value = v; $('clipped').textContent = $('clip').value + ' dB'; sound.record($('cuts').checked, +$('clip').value); }; clip(CLIP[$('place').value]);
+$('place').onchange = () => { clip(CLIP[$('place').value]); listen(); }; $('clip').oninput = () => clip(); $('cuts').onchange = () => clip(); $('blur').onchange = () => listen();
+$('hard').onchange = () => apply('', undefined);
 $('speeds').replaceChildren(...SPEEDS.map(([v, t]) => { const b = document.createElement('button'); b.textContent = t; b.dataset.v = v; b.onclick = () => time(v); return b; }));
 $('looks').onclick = e => { const v = e.target.dataset.v; if (v) scene.look(v); };
 $('kinds').onclick = e => { const v = e.target.dataset.v; if (v) { scene.show.kind = +v; press('kinds', v); legend(); } };

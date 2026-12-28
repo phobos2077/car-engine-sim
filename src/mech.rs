@@ -33,6 +33,43 @@ impl ModeSet {
     }
 }
 
+/// Hard, small pieces: valves, springs, rockers, tappets, piston skirts. Their tones lie close together from 2 kHz up and die within
+/// one or two milliseconds because the pieces are pressed against each other (covers and oil keep
+/// back what is above 7 kHz); every sixth is free and rings on softly.
+pub fn small_parts(gain: f64, top: f64, rng: &mut Rng) -> ModeSet {
+    const N: usize = 96;
+    let lo = 1800.0;
+    ModeSet { modes: (0..N).map(|i| {
+        let f = lo + (top - lo) * ((i as f64 + rng.uni()) / N as f64).powf(0.85);
+        let free = i % 6 == 2;
+        let last = if free { 0.007 * (0.6 + 0.8 * rng.uni()) } else { 0.0010 * (0.6 + rng.uni()) };
+        (f, (1.0 / (last * TAU * f)).min(0.3), 0.35, 0.0012 * gain * gain / (1.0 + (f / 6500.0).powi(4)) * if free { 0.02 } else { 1.0 } * (0.5 + rng.uni()))
+    }).collect() }
+}
+
+/// Steel meets steel: a touch of 0.04 ms, a corner that follows, and a small bounce. No two are alike.
+#[derive(Clone, Copy, Default)]
+pub struct Tick([Impact; 3], [f64; 3], [f64; 3]);
+impl Tick {
+    pub fn hit(&mut self, impulse: f64, r: &mut Rng) {
+        let k = impulse * (0.7 + 0.6 * r.uni());
+        self.1 = [1e-9, 8e-5 + 1.2e-4 * r.uni(), 7e-4 + 7e-4 * r.uni()];
+        self.2 = [k, k * 0.5 * r.uni(), k * 0.35 * r.uni()];
+    }
+    #[inline]
+    pub fn step(&mut self, dt: f64) -> f64 {
+        let mut o = 0.0;
+        for i in 0..3 {
+            if self.1[i] > 0.0 {
+                self.1[i] -= dt;
+                if self.1[i] <= 0.0 { self.0[i].hit(self.2[i], 4.2e-5); }
+            }
+            o += self.0[i].step(dt);
+        }
+        o
+    }
+}
+
 impl Bank {
     pub fn new(set: &ModeSet, inputs: usize, dt: f64, rng: &mut Rng) -> Bank {
         let n = set.modes.len();

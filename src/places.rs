@@ -327,6 +327,16 @@ fn scatter(hits: &mut Vec<Hit>, h: Hit, size: f64, parts: usize, blend: f64, r: 
     if late > 0.0 { add(if h.long > 0.0 { 200 } else { 36 }, late, &mut |r| -(0.012 + 0.16 * h.t.min(0.6)) * r.uni().max(1e-9).ln(), 1.0); }
 }
 
+/// Response from a point in the street to an ear without the direct sound and the ground's first reflection, 48 kHz.
+pub fn street(src: V, ear: V, secs: f64) -> Vec<f32> {
+    let p = Place::new(&Json::parse(include_str!("../environments/street.json")).expect("street")).expect("street");
+    let (mut hits, _) = from_point(&p, src, ear, false, secs, 400.0, &mut vec![]);
+    let own = [1.0, -1.0].map(|up| dist([src[0], src[1] * up, src[2]], ear).max(0.15) / C);
+    hits.retain(|h| own.iter().all(|t| (h.t - t).abs() > 1e-9));
+    let n = (secs * FS) as usize;
+    render(&hits, 1, n, None, None).iter().enumerate().map(|(i, v)| (v * ((n - i) as f64 / (0.1 * n as f64)).min(1.0)) as f32).collect()
+}
+
 /// Shocks of the pellets while they are faster than sound: at an ear before the gun, and thrown back by what stands along their way.
 fn from_pellets(p: &Place, g: &Gun, j: &Json, s: &Shot, src: V, ear: V, marks: &mut Vec<Mark>) -> Vec<Hit> {
     let (mut hits, mut r) = (vec![], Rng::new(31));

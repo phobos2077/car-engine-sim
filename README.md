@@ -27,6 +27,8 @@ Every environment is a small file in `environments/`: walls, how much they throw
 
 The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the primer on: the powder burns, pushes the charge and the air before it through the barrel, the gas bursts out and partly burns on. "At the gun" shows the barrel cut open; use 1/5000 of real time. Barrel, powder, charge and the flaws of the metal can be changed; hammer, metal, gas and blast can be heard alone, also with an empty shell. Their data is in `guns/`; more files there appear in the list of sources. Sounds play at a fixed recording level and what is louder clips, as in a real recording; "Normalize" scales to the loudest peak instead. `engine_sim shots` writes finished files for a game; "Export WAV" saves what Listen plays.
 
+**Listening** on the engine page: "Recorder clips at" records at a fixed level and cuts off what is louder (unticked: loud moments are turned down softly), "Hard metal parts" lets valves and springs tick, "Blurred street echoes" adds ledges and posts to the street.
+
 ## Your own engine
 
 `engine_sim export` writes the built-in engines, scenarios, environments and guns as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.

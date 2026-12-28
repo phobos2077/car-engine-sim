@@ -30,20 +30,24 @@ class Player extends AudioWorkletProcessor {
 registerProcessor('player', Player);`;
 
 // pressure (Pa) that fills the loudspeaker, per place
+// the same for a recorder that is cut off above (dB)
+export const CLIP = { street: 106, cabin: 116, open: 105, far: 95 };
+const OVER = 16, CUT = Float32Array.from({ length: 16385 }, (_, i) => { const v = (i / 8192 - 1) * OVER, a = Math.abs(v); return .9 * Math.sign(v) * (a < .8 ? a : 1 - .2 * Math.exp(-(a - .8) / .2)); });
 const FULL = { street: 3, cabin: 8, open: 2.5, far: 1.2 };
 
 export class Sound {
-  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = 1; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; }
+  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = 1; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; this.clip = 106; this.cuts = true; }
 
   async start() {
     if (this.ctx) return this.ctx.resume();
     const ctx = this.ctx = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
     await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
-    this.out = ctx.createGain(); this.out.gain.value = this.volume;
+    this.out = ctx.createGain(); this.last = ctx.createGain(); this.last.gain.value = this.volume; this.drive = ctx.createGain(); const cut = ctx.createWaveShaper(); cut.curve = CUT; cut.oversample = '4x';
     const low = ctx.createBiquadFilter(), top = ctx.createDynamicsCompressor();
     low.type = 'highpass'; low.frequency.value = 22; top.threshold.value = -9; top.knee.value = 9; top.ratio.value = 8; top.attack.value = .002; top.release.value = .15;
-    this.out.connect(low).connect(top).connect(ctx.destination);
-    this.look = ctx.createAnalyser(); this.look.fftSize = 2048; this.out.connect(this.look);
+    // recorder: a fixed level, louder is cut off; or levelled: the loudest moments are turned down softly
+    this.ways2 = [ctx.createGain(), ctx.createGain()]; this.out.connect(low); low.connect(top).connect(this.ways2[0]).connect(this.last); low.connect(this.drive).connect(cut).connect(this.ways2[1]).connect(this.last); this.last.connect(ctx.destination); this.record();
+    this.look = ctx.createAnalyser(); this.look.fftSize = 2048; this.last.connect(this.look);
     await ctx.resume(); this.build();
   }
 
@@ -67,14 +71,18 @@ export class Sound {
   }
   apply() {
     if (!this.ways || this.resp.n !== this.ways.length) return;
-    const { len, x } = this.resp, k = 1 / FULL[this.place];
+    const { len, x } = this.resp, k = 1 / FULL[this.place]; this.record();
     this.ways.forEach((w, g) => { const b = this.ctx.createBuffer(2, Math.max(len, 1), RATE); for (const e of [0, 1]) { const o = b.getChannelData(e); for (let i = 0; i < len; i++) o[i] = k * x[(2 * g + e) * len + i]; } w.way.buffer = b; });
   }
 
   push(start, sound) { this.end = start + sound.length / this.groups.length; this.player?.port.postMessage({ start, sound }); }
   // what is waiting was calculated for the old speed: skip most of it, or slow motion would answer seconds late
   setSpeed(v) { this.pos = Math.max(this.now(), this.end - Math.max(.12 * v * RATE, 24)); this.at = performance.now(); this.speed = v; this.player?.port.postMessage({ speed: v, seek: this.pos }); }
-  setVolume(v) { this.volume = v; if (this.out) this.out.gain.setTargetAtTime(v, this.ctx.currentTime, .02); }
+  record(cuts = this.cuts, clip = this.clip) {
+    this.cuts = cuts; this.clip = clip; if (!this.ways2) return; const t = this.ctx.currentTime;
+    this.ways2.forEach((g, i) => g.gain.setTargetAtTime(i === +cuts ? 1 : 0, t, .02)); this.drive.gain.setTargetAtTime(FULL[this.place] / (2e-5 * 10 ** (clip / 20) * OVER), t, .02);
+  }
+  setVolume(v) { this.volume = v; if (this.last) this.last.gain.setTargetAtTime(v, this.ctx.currentTime, .02); }
   setStem(s, v) { this.stems[s] = v; this.ways?.forEach(w => w.stem === s && w.gain.gain.setTargetAtTime(v, this.ctx.currentTime, .02)); }
   // sample that is heard (or, before the first click, shown) right now
   now() {

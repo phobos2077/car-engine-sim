@@ -15,6 +15,8 @@ pub enum Place {
     Open,
     /// between two rows of houses
     Street,
+    /// the street with echoes that blur into each other
+    Blur,
     /// driver's seat
     Cabin,
 }
@@ -22,6 +24,7 @@ impl Place {
     pub fn parse(s: &str) -> Place {
         match s {
             "street" => Place::Street,
+            "blur" => Place::Blur,
             "cabin" => Place::Cabin,
             _ => Place::Open,
         }
@@ -247,6 +250,15 @@ fn outside(h: &mut Vec<f32>, s: Src, gain: f64, l: &Listener, ear: V3) {
     const RIGHT: f64 = 10.0;
     const FRONT: f64 = 0.75;
     let xs = if l.place == Place::Street { images(s.pos[0], LEFT, RIGHT, 170.0) } else { vec![(false, s.pos[0], 0, 0)] };
+    if l.place == Place::Blur {
+        // echoes as in the environments: mirror images, a wash behind them, ledges and posts, the later the more blurred
+        let far = crate::places::street(s.pos, ear, 0.9);
+        if h.len() < far.len() { h.resize(far.len(), 0.0); }
+        // a wide mouth sends its treble ahead; most of the street lies beside and behind it
+        let mut far: Vec<f32> = far.iter().map(|v| (*v as f64 * gain) as f32).collect();
+        if s.axis.is_some() && s.radius > 0.0 { low_pass(&mut far, 1.2 * C0 / (TAU * s.radius)); }
+        h.iter_mut().zip(&far).for_each(|(a, b)| *a += b);
+    }
     for (mx, x, na, nb) in xs {
         let n = na + nb;
         for up in [1.0, -1.0] {

@@ -113,6 +113,17 @@ Since 2026-12-28 its pipes follow the car's 3D model: both end below the right s
 
 `ear.rs`: a loud engine played quietly loses its bass; `heard` keeps the loudness of every band (ISO 226:2003). Only for the `inside` loops, if the engine has `loops.inside_range`.
 
+### What the shots taught the engine (2026-12-28)
+
+| | What | Result |
+|---|---|---|
+| `mech.hard` (0 = off) | valves, springs and piston skirts as 96 small hard tones from 1.8 kHz up that die within about 1 ms, struck for 0.04 ms at a time, no two blows alike | idle beside the car, share of the sound at 4-8 / 8-16 kHz: -46 / -53 dB before, -42 / -44 dB with it, recording -34 / -35 dB. At full throttle the exhaust covers it |
+| place `blur` | street with ledges and posts whose late echoes blur (`places.rs`) | tone and level nearly the same (within 1 dB); only the end of a rev or bang differs |
+| Page: recorder that clips | fixed level per place instead of a soft leveller | louder and rougher at full throttle, idle quieter against it |
+| Steepening of the pulses in the air | not built in: 50 Pa at 1 m shift a front by about 0.005 ms over 3 m | not audible |
+
+`engines/*.json` and the loops for the game do not use any of it yet; the page switches it on for comparison.
+
 ## Loops for games
 
 `engine_sim loops` writes three sets: `inside` (driver's seat, two ears), `near` (3.3 m beside the car in the street), `far` (15 m behind it), one ear each. Each set: 12 speeds (850-6800 rpm), off and on the throttle, stop, and a start in pieces (`starter_set.rs`): `crank` (spin-up, then a loop over 5 engine cycles for as long as the key is held), `crank_out` (given up), `catch` (engine, from the first firing to idle) with `release` (the starter letting go); 48 kHz. The three starter files of a place share one scale; what lies below 26 Hz is taken out of them. `engine_loops.gd` holds the real level at the listening place and the level of the file per loop, the loop points of `crank`, and A-weighted levels of cranking and idle (the idle loop weighed at the rate it is played).
