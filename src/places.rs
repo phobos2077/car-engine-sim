@@ -6,6 +6,7 @@ use crate::dsp::fft;
 use crate::ear::heard_after;
 use crate::json::Json;
 use crate::noise::Rng;
+use crate::shot::{self, Gun, Shot};
 use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 
@@ -79,30 +80,44 @@ impl Place {
     }
 }
 
-/// One arrival: time (s), strength below and above 500 Hz, length of the shock (s, 0 = a pulse), way through the air (m).
-struct Hit { t: f64, g: [f64; 2], long: f64, way: f64 }
+/// One arrival: time (s), strength below and above 500 Hz, length of the shock (s, 0 = a pulse), way through the air (m), direction
+/// it left a gun (0 = all the same, else 1 to `TURNS` from straight back to straight ahead).
+struct Hit { t: f64, g: [f64; 2], long: f64, way: f64, turn: u8 }
+const TURNS: u8 = 9;
+fn turn(cos: f64) -> u8 { 1 + ((cos.clamp(-1.0, 1.0) + 1.0) / 2.0 * (TURNS - 1) as f64).round() as u8 }
 /// What the page lights up: time, strength, last place it came from, bounces (0 = direct, 9 = a small thing).
 struct Mark { t: f64, g: f64, via: V, n: usize }
 
 /// All arrivals as sound: sorted by length of the shock and way through the air, every kind folded with its wave at once.
-/// `with`: spectrum the pulses are folded with.
-fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>) -> Vec<f64> {
+/// `with`: spectrum the pulses are folded with. `gun`: they are its blast, another one in every direction and distance.
+fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>, gun: Option<&Shot>) -> Vec<f64> {
     let (fs, m) = (FS * up as f64, n.next_power_of_two());
-    let mut kinds: BTreeMap<(i32, i32), Vec<&Hit>> = BTreeMap::new();
+    let mut kinds: BTreeMap<(i32, i32, u8), Vec<(&Hit, f64)>> = BTreeMap::new();
     for h in hits.iter().filter(|h| h.t >= 0.0 && ((h.t * fs) as usize) + 1 < n) {
         let a = if h.long > 0.0 { ((h.long / 1e-4).log2()).round() as i32 } else { -99 };
-        kinds.entry((a, (h.way.max(1.0).log2() / 1.5).round() as i32)).or_default().push(h);
+        // shared between the two nearest ways, so that nothing changes in steps while the echo grows older
+        let w = h.way.max(1.0).log2() / 1.5;
+        for (b, k) in [(w.floor(), 1.0 - w.fract()), (w.floor() + 1.0, w.fract())] {
+            if k > 1e-3 { kinds.entry((a, b as i32, if gun.is_some() { h.turn } else { 0 })).or_default().push((h, k)); }
+        }
     }
     let (mut re, mut im) = (vec![0.0; m], vec![0.0; m]);
-    for ((a, b), v) in kinds {
+    for ((a, b, turned), v) in kinds {
         let (mut lo, mut hi) = (vec![0.0; m], vec![0.0; m]);
-        for h in v {
+        for (h, k) in v {
             let (i, f) = ((h.t * fs) as usize, (h.t * fs).fract());
-            for (x, g) in [(&mut lo, h.g[0]), (&mut hi, h.g[1])] { x[i] += g * (1.0 - f); x[i + 1] += g * f; }
+            for (x, g) in [(&mut lo, h.g[0] * k), (&mut hi, h.g[1] * k)] { x[i] += g * (1.0 - f); x[i + 1] += g * f; }
         }
         // both bands in one transform, then taken apart by symmetry
         fft(&mut lo, &mut hi);
-        let wave = (a > -99).then(|| {
+        let blast = gun.filter(|_| turned > 0).map(|s| {
+            let mut x = shot::blast_at(s, (turned - 1) as f64 / (TURNS - 1) as f64 * 2.0 - 1.0, 2f64.powf(1.5 * b as f64), fs);
+            let mut y = vec![0.0; m];
+            x.resize(m, 0.0);
+            fft(&mut x, &mut y);
+            (x, y)
+        });
+        let wave = if blast.is_some() { blast } else { (a > -99).then(|| {
             let long = 1e-4 * 2f64.powi(a);
             let (mut x, mut y) = (vec![0.0; m], vec![0.0; m]);
             // mean of 1 - 2 t / T over every sample
@@ -110,7 +125,7 @@ fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>
             for (i, x) in x.iter_mut().take((long * fs) as usize + 2).enumerate() { *x = (p((i + 1) as f64 / fs) - p(i as f64 / fs)) * fs; }
             fft(&mut x, &mut y);
             (x, y)
-        });
+        }) };
         let way = 2f64.powf(1.5 * b as f64);
         for k in 0..=m / 2 {
             let j = (m - k) % m;
@@ -138,6 +153,25 @@ fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>
     a.truncate(n / up);
     a.iter().map(|v| v / m as f64).collect()
 }
+/// Tone as in life, but loud and quiet moved to half their distance and the sharpest peak flattened, as every recording of a shot
+/// has it. `d` (without echoes) gets the same change as `x`.
+fn press(x: &[f32], d: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let (w, keep) = (96, (-1.0 / (0.02 * FS)).exp());
+    let mut sum = 0.0;
+    let near: Vec<f64> = (0..x.len() + w / 2).map(|i| {
+        if let Some(v) = x.get(i) { sum += (*v as f64).powi(2); }
+        if i >= w { if let Some(v) = x.get(i - w) { sum -= (*v as f64).powi(2); } }
+        (sum.max(0.0) / w as f64).sqrt()
+    }).collect();
+    let mut a = 1e-9f64;
+    let level: Vec<f64> = near[w / 2..].iter().map(|v| { a = v.max(a * keep).max(1e-9); a }).collect();
+    let top = level.iter().fold(1e-9f64, |a, v| a.max(*v));
+    let gain = |y: &[f32]| -> Vec<f32> { y.iter().zip(&level).map(|(v, l)| (*v as f64 * (top / l).sqrt()) as f32).collect() };
+    let (mut x, mut d) = (gain(x), gain(d));
+    let c = x.iter().fold(1e-9f32, |a, v| a.max(v.abs())) * 0.126;
+    x.iter_mut().chain(d.iter_mut()).for_each(|v| *v = c * (*v / c).tanh());
+    (x, d)
+}
 fn spectrum(x: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
     let m = n.next_power_of_two();
     let mut a: Vec<f64> = (0..m).map(|i| if i < n { x.get(i).map_or(0.0, |&v| v as f64) } else { 0.0 }).collect();
@@ -147,7 +181,8 @@ fn spectrum(x: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
 }
 
 /// Ways from a point to the ear. `grounded`: the ground is already in the source's own sound.
-fn from_point(p: &Place, src: V, ear: V, grounded: bool, secs: f64, marks: &mut Vec<Mark>) -> (Vec<Hit>, Vec<(V, f64, usize)>) {
+/// Directions count from +z, where a gun points.
+fn from_point(p: &Place, src: V, ear: V, grounded: bool, secs: f64, reach: f64, marks: &mut Vec<Mark>) -> (Vec<Hit>, Vec<(V, f64, usize)>) {
     let (mut hits, mut images, mut r) = (vec![], vec![], Rng::new(5));
     let most = if p.closed() > 2 { 24 } else { 12 };
     let ax: Vec<_> = (0..3).map(|i| p.axis(i, src[i], most)).collect();
@@ -161,26 +196,27 @@ fn from_point(p: &Place, src: V, ear: V, grounded: bool, secs: f64, marks: &mut 
         // the ground is smooth: only the other walls blur
         let blur = if p.rough > 0.0 { n - y.1 } else { 0 };
         let s = if blur > 0 { p.mirror } else { 1.0 };
-        hits.push(Hit { t: d / C, g: g.map(|v| v * s), long: 0.0, way: d + 30.0 * blur as f64 * (p.rough > 0.002) as u8 as f64 });
+        let to = turn((ear[2] - at[2]) / d * if (z.1 + z.2) % 2 == 1 { -1.0 } else { 1.0 });
+        hits.push(Hit { turn: to, t: d / C, g: g.map(|v| v * s), long: 0.0, way: d + 30.0 * blur as f64 * (p.rough > 0.002) as u8 as f64 });
         if blur > 0 {
             let m = if n < 4 { 240 } else { 24 };
             for _ in 0..m {
                 let k = (1.0 - s * s).sqrt() * r.gauss() / (m as f64).sqrt();
-                hits.push(Hit { t: d / C - p.rough * blur as f64 * r.uni().max(1e-9).ln(), g: g.map(|v| v * k), long: 0.0, way: d + 60.0 });
+                hits.push(Hit { turn: to, t: d / C - p.rough * blur as f64 * r.uni().max(1e-9).ln(), g: g.map(|v| v * k), long: 0.0, way: d + 60.0 });
             }
         }
         marks.push(Mark { t: d / C, g: g[0].abs(), via: if n == 0 { src } else { p.wall(ear, at) }, n: n.min(8) });
         images.push((at, g[0] * d, n));
     } } }
     let parts = if p.closed() > 0 { 24 } else { 6 };
-    for s in p.things.iter().filter(|s| dist(s.pos, src) < 90.0) {
+    for s in p.things.iter().filter(|s| dist(s.pos, src) < reach) {
         let (a, b) = (dist(s.pos, src).max(0.6), dist(s.pos, ear).max(if p.closed() > 0 { 3.0 } else { 0.8 }));
         let (t, g) = ((a + b) / C, s.size / 2.0 / a / b * s.back);
         if t > secs { continue; }
         marks.push(Mark { t, g, via: s.pos, n: 9 });
         for _ in 0..parts {
             let v = g * r.gauss() / (parts as f64).sqrt();
-            hits.push(Hit { t: t + r.uni() * 2.0 * s.size / C, g: [v * 0.5, v], long: 0.0, way: a + b });
+            hits.push(Hit { turn: turn((s.pos[2] - src[2]) / a), t: t + r.uni() * 2.0 * s.size / C, g: [v * 0.5, v], long: 0.0, way: a + b });
         }
     }
     images.sort_by(|a, b| (b.1.abs() / dist(b.0, ear)).total_cmp(&(a.1.abs() / dist(a.0, ear))));
@@ -260,10 +296,10 @@ fn from_bullet(p: &Place, u: &Bullet, x0: f64, h: f64, ear: V, zero: f64, marks:
         let g = [gx[0] * gy[0] * pk, gx[1] * gy[1] * pk];
         if g[0].abs() < 1e-3 * pk { continue; }
         let (t, s, way) = (b * lag - zero, if blur > 0 { p.mirror } else { 1.0 }, if blur > 0 { 2.0 * b + 30.0 * blur as f64 } else { 0.5 });
-        hits.push(Hit { t, g: g.map(|v| v * s), long: if blur > 0 { (long * 1.5).max(1.2e-4 * (blur as f64).sqrt()) } else { long }, way });
+        hits.push(Hit { turn: 0, t, g: g.map(|v| v * s), long: if blur > 0 { (long * 1.5).max(1.2e-4 * (blur as f64).sqrt()) } else { long }, way });
         for _ in 0..if blur > 0 { 400 * blur.min(6) } else { 0 } {
             let k = (1.0 - s * s).sqrt() * r.gauss() / (400.0 * blur.min(6) as f64).sqrt();
-            hits.push(Hit { t: t - p.rough * blur as f64 * r.uni().max(1e-9).ln(), g: g.map(|v| v * k), long: (long * (1.0 + 2.0 * r.uni())).max(0.8e-4 + 5.2e-4 * r.uni()), way });
+            hits.push(Hit { turn: 0, t: t - p.rough * blur as f64 * r.uni().max(1e-9).ln(), g: g.map(|v| v * k), long: (long * (1.0 + 2.0 * r.uni())).max(0.8e-4 + 5.2e-4 * r.uni()), way });
         }
         // where on its path it was when it sent what is heard now
         let from = [x.0, y.0, ear[2] + b * ahead / (1.0 - ahead * ahead).sqrt()];
@@ -283,7 +319,7 @@ fn from_bullet(p: &Place, u: &Bullet, x0: f64, h: f64, ear: V, zero: f64, marks:
         marks.push(Mark { t, g, via: s.pos, n: 9 });
         for _ in 0..parts {
             let late = if parts > 6 { -1.5 * r.uni().max(1e-9).ln() } else { r.uni() } * 2.0 * s.size / C;
-            hits.push(Hit { t: t - zero + late, g: [g * r.gauss() / (parts as f64).sqrt(); 2], long: long.max(0.15 * s.size / C), way: d + b });
+            hits.push(Hit { turn: 0, t: t - zero + late, g: [g * r.gauss() / (parts as f64).sqrt(); 2], long: long.max(0.15 * s.size / C), way: d + b });
         }
     }
     images.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
@@ -291,11 +327,42 @@ fn from_bullet(p: &Place, u: &Bullet, x0: f64, h: f64, ear: V, zero: f64, marks:
     (hits, images)
 }
 
+/// Shocks of the pellets while they are faster than sound: at an ear before the gun, and thrown back by what stands along their way.
+fn from_pellets(p: &Place, g: &Gun, j: &Json, s: &Shot, src: V, ear: V, marks: &mut Vec<Mark>) -> Vec<Hit> {
+    let (mut hits, mut r) = (vec![], Rng::new(31));
+    let (drag, spread) = (j.f_or("pellet_drag", 0.0), j.f_or("spread_deg", 0.0).to_radians());
+    let u = Bullet { v: s.speed, d: g.pellet_d, long: g.pellet_d, mass: 0.0035 };
+    let m = u.v / C;
+    if m < 1.02 { return hits; }
+    // so far they keep ahead of their sound
+    let far = if drag > 0.0 { (u.v / (1.01 * C)).ln() / drag } else { 300.0 };
+    let way = |to: V, a: [f64; 2]| -> Option<(f64, f64, f64)> {
+        let z = to[2] - src[2];
+        let b = (to[0] - src[0] - a[0] * z).hypot(to[1] - src[1] - a[1] * z).max(0.05);
+        let from = z - b / (m * m - 1.0).sqrt();
+        (from > 0.0 && from < far).then(|| (s.out + from / u.v + b.hypot(z - from) / C, b, (1.0 - from / far).sqrt()))
+    };
+    for k in 0..(g.pellets as usize).clamp(1, 40) {
+        let a = [r.gauss() * spread / 2.0, r.gauss() * spread / 2.0];
+        if let Some((t, b, w)) = way(ear, a) {
+            let (pk, long) = u.shock(b);
+            hits.push(Hit { turn: 0, t, g: [pk * w; 2], long, way: 0.5 });
+            if k == 0 { marks.push(Mark { t, g: pk * w / 3.0, via: [src[0], src[1], src[2] + 0.5 * (ear[2] - src[2])], n: 0 }); }
+        }
+        for q in &p.things {
+            let Some((t, b, w)) = way(q.pos, a) else { continue };
+            let ((pk, long), d) = (u.shock(b), dist(q.pos, ear).max(0.8));
+            for _ in 0..6 { hits.push(Hit { turn: 0, t: t + d / C + r.uni() * 2.0 * q.size / C, g: [pk * w * q.size / 2.0 / d * q.back * r.gauss() / 6f64.sqrt(); 2], long: long.max(0.15 * q.size / C), way: b + d }); }
+        }
+    }
+    hits
+}
+
 fn num(v: f64) -> Json { if v.is_finite() { ((v * 1e5).round() / 1e5).into() } else { 0.0.into() } }
 fn nums(v: &[f64]) -> Json { Json::Arr(v.iter().map(|&v| num(v)).collect()) }
 
-/// Question: {environment, source, ear: [x, y, z], from: [x, y, z], speed, tilt, ground, true_ear}. `source`: pulse, rifle, pistol,
-/// revolver, drum, pot, grenade. Bullets fly along +z at the x and y of `from`. Answer: length of a JSON head (u32), the head,
+/// Question: {environment, source, ear: [x, y, z], from: [x, y, z], speed, tilt, ground, true_ear}. `true_ear`: 1 = as the ear hears it, 2 = natural tone with less distance between loud and quiet. `source`: pulse, rifle, pistol,
+/// revolver, drum, pot, grenade, or gun with its data in `gun` (muzzle at `from`, points along +z). Bullets fly along +z at the x and y of `from`. Answer: length of a JSON head (u32), the head,
 /// then f32 at 48 kHz: `n` samples of the whole sound (Pa), `n` without echoes, and both again as they are to be played.
 pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     let env = q.at("environment").ok_or("environment expected")?;
@@ -325,22 +392,48 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
         let (w, first) = u.wake(b, secs, &mut Rng::new(3));
         zero = if m > 1.0 { b * lag - 0.004 } else { first };
         let (hits, im) = from_bullet(&p, &u, src[0], src[1], ear, zero, &mut marks);
-        let mut a = render(&hits, 2, 2 * n, None);
+        let mut a = render(&hits, 2, 2 * n, None, None);
         let direct: Vec<Hit> = hits.into_iter().filter(|h| h.way == 0.5).collect();
-        let mut c = render(&direct, 2, 2 * n, None);
+        let mut c = render(&direct, 2, 2 * n, None, None);
         // echoes of the wake: as from the point where it passed
         let mut other = vec![];
-        let (ways, im2) = from_point(&p, [src[0], src[1], ear[2]], ear, false, secs, &mut other);
+        let (ways, im2) = from_point(&p, [src[0], src[1], ear[2]], ear, false, secs, 90.0, &mut other);
         let lead = b / C;
         let ways: Vec<Hit> = ways.into_iter().map(|h| Hit { t: h.t - lead, g: h.g.map(|g| g * b), ..h }).collect();
         let w: Vec<f32> = w.iter().map(|&v| v as f32).collect();
-        let e = render(&ways, 1, n, Some(&spectrum(&w, n)));
+        let e = render(&ways, 1, n, Some(&spectrum(&w, n)), None);
         let shift = if m > 1.0 { (0.004 * FS) as usize } else { 0 };
         for i in shift..n { a[i] += e[i - shift]; c[i] += w[i - shift] as f64; }
         if m <= 1.0 { marks = other; }
         let (pk, long) = u.shock(b);
         head.push(("bullet", Json::obj(vec![("speed", num(u.v)), ("mach", num(m)), ("lag", num(lag)), ("x", num(src[0])), ("y", num(src[1])), ("near", num(b)), ("peak", num(if m > 1.0 { pk } else { 0.0 })), ("long", num(if m > 1.0 { long * 1e6 } else { 0.0 }))])));
         (all, dry, images, release) = (a, c, if m > 1.0 { im } else { im2 }, 0.012);
+    } else if kind == "gun" {
+        let j = q.at("gun").ok_or("gun expected")?;
+        let g = Gun::new(j)?;
+        let s = shot::fire(&g, 0.04);
+        zero = 0.0;
+        let (hits, im) = from_point(&p, src, ear, false, secs, 400.0, &mut marks);
+        marks.iter_mut().for_each(|m| m.t += s.out);
+        let near = dist(src, ear).max(0.15);
+        let first = [Hit { turn: turn((ear[2] - src[2]) / near), t: near / C, g: [1.0 / near; 2], long: 0.0, way: near }];
+        let own = spectrum(&s.rest, n);
+        let shocks = from_pellets(&p, &g, j, &s, src, ear, &mut marks);
+        let sum = |hits: &[Hit], shocks: &[Hit]| -> Vec<f64> {
+            let (a, b, c) = (render(hits, 2, 2 * n, None, Some(&s)), render(hits, 1, n, Some(&own), None), render(shocks, 2, 2 * n, None, None));
+            a.iter().zip(b).zip(c).map(|((a, b), c)| a + b + c).collect()
+        };
+        let straight: Vec<Hit> = shocks.iter().filter(|h| h.way == 0.5).map(|h| Hit { ..*h }).collect();
+        all = sum(&hits, &shocks);
+        dry = sum(&first, &straight);
+        images = im;
+        release = 0.02;
+        let steps = ((s.out + 4e-3) / shot::STEP) as usize;
+        let ints = |x: &[f32]| Json::Arr(x.iter().map(|&v| ((v as f64 / 1e3).round()).into()).collect());
+        head.push(("shot", Json::obj(vec![("speed", num(s.speed)), ("top", num(s.top / 1e6)), ("last", num(s.last / 1e6)), ("out", num(s.out)), ("burnt", num(s.burnt)), ("step", shot::STEP.into()), ("places", (shot::PLACES as f64).into()), ("view", shot::VIEW.into()), ("barrel", num(g.barrel)), ("bore", num(g.bore)),
+            ("breech", nums(&s.breech.iter().take(steps).map(|p| p / 1e6).collect::<Vec<_>>())), ("charge", nums(&s.charge[..steps.min(s.charge.len())])), ("edge", nums(&s.edge[..steps.min(s.edge.len())])), ("map", ints(&s.map[..(steps * shot::PLACES).min(s.map.len())])),
+            ("drag", num(j.f_or("pellet_drag", 0.0))), ("pellets", num(g.pellets)), ("spread", num(j.f_or("spread_deg", 0.0)))])));
+        head.push(("wave", nums(&shot::blast_at(&s, 0.0, 2.0, FS / 4.0).into_iter().take(1200).collect::<Vec<_>>())));
     } else {
         let thing: Option<Blow> = if kind == "pulse" { None } else {
             Some(blow(kind, q.s("ground"), q.f_or("tilt", 20.0), if kind == "grenade" { [150.0, 60.0, 260.0] } else { [0.0, 0.0, 12.0] }, q.f_or("speed", 3.4).clamp(0.2, 12.0), secs.min(1.5), 11).ok_or("unknown source")?)
@@ -350,12 +443,12 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
             Some(b) => { src[1] = p.a[1].unwrap_or(0.0) + 0.1; b.sound.iter().map(|&v| v * NEAR as f32).collect() }
             None => (0..200).map(|i| { let t = (i as f64 / FS - 1e-3) / 2.5e-4; (20.0 * 1.65 * -t * (-t * t).exp() * 1.4142 * 0.8) as f32 }).collect(),
         };
-        let (hits, im) = from_point(&p, src, ear, thing.is_some(), secs, &mut marks);
+        let (hits, im) = from_point(&p, src, ear, thing.is_some(), secs, 90.0, &mut marks);
         let sp = spectrum(&own, n);
         let near = dist(src, ear).max(0.15);
         zero = 0.0;
-        dry = render(&[Hit { t: near / C, g: [1.0 / near; 2], long: 0.0, way: near }], 1, n, Some(&sp));
-        (all, images, release) = (render(&hits, 1, n, Some(&sp)), im, 0.03);
+        dry = render(&[Hit { turn: 0, t: near / C, g: [1.0 / near; 2], long: 0.0, way: near }], 1, n, Some(&sp), None);
+        (all, images, release) = (render(&hits, 1, n, Some(&sp), None), im, 0.03);
         head[1].1 = nums(&src);
         if let Some(b) = thing {
             head.push(("blow", Json::obj(vec![("thing", kind.into()), ("force", num(b.force)), ("touch", num(b.touch * 1e3)), ("mass", num(b.mass)), ("free", num(b.free)), ("up", num(b.up)), ("up0", num(b.up0)), ("vel", nums(&b.vel)), ("turn", nums(&b.turn)), ("pose", nums(&b.pose)), ("pose0", nums(&b.pose0)),
@@ -366,8 +459,8 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     }
     // the place by itself: how fast its echo dies away
     let mut none = vec![];
-    let (ways, _) = from_point(&p, src, ear, false, secs, &mut none);
-    let alone = render(&ways, 1, n, None);
+    let (ways, _) = from_point(&p, src, ear, false, secs, 90.0, &mut none);
+    let alone = render(&ways, 1, n, None, None);
     let mut left: Vec<f64> = alone.iter().rev().scan(0.0, |s, v| { *s += v * v; Some(*s) }).collect();
     left.reverse();
     let db = |v: f64| 10.0 * (v / left[0].max(1e-30)).max(1e-12).log10();
@@ -393,7 +486,9 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     ]);
     let f = |x: &[f64]| x.iter().map(|&v| v as f32).collect::<Vec<f32>>();
     let (mut x, mut d) = (f(&all), f(&dry));
-    if q.f_or("true_ear", 0.0) > 0.0 {
+    if q.f_or("true_ear", 0.0) == 2.0 {
+        (x, d) = press(&x, &d);
+    } else if q.f_or("true_ear", 0.0) > 0.0 {
         // as loud as in life it would hurt: the balance the ear hears then, and its small bones that cannot follow the sharpest peak
         let ear = |x: Vec<f32>| heard_after(&[x], 82.0, 0.62, release, true).remove(0);
         (x, d) = (ear(x), ear(d));

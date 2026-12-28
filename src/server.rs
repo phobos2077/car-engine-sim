@@ -145,6 +145,7 @@ fn handle(mut s: TcpStream, jobs: &Jobs, running: &Running, port: u16) -> std::i
         }
         ("GET", ["api", "engines"]) => json(&mut s, list("engines")),
         ("GET", ["api", "environments"]) => json(&mut s, list("environments")),
+        ("GET", ["api", "guns"]) => json(&mut s, list("guns")),
         ("POST", ["api", "place"]) => {
             let Ok(q) = Json::parse(&String::from_utf8_lossy(&body)) else { return send(&mut s, "400 Bad Request", "text/plain", b"question expected") };
             match std::panic::catch_unwind(|| crate::places::answer(&q)) {

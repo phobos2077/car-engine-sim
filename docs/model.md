@@ -139,3 +139,22 @@ A place is a box whose sides may be missing (`null`) or open (0), plus small thi
 - **Bullets:** shock front after Whitham from speed, calibre, length and distance; mirror images of the whole path; each small thing is hit when the front reaches it. The noise of the stirred air: faster than sound from the power of the drag; slower, from the trembling of the air's force on the bullet (dipole, 6th power of the speed; its size, 1 % of dynamic pressure x cross-section, is an estimate, no measurement found). They need a place open at both ends.
 - **Falling things:** rigid body with its vibration modes (thin shells, calculated beforehand by `tools/things.py`) against rough ground; only the first blow. The page draws the slow modes, enlarged.
 - Not in it: sound bending around edges, shadows, more than one bounce among the small things, wind. The page's cabin and engine bay use the walls of the engine's model, but a source inside instead of the ways in through windows, roof and firewall. Chosen by ear, not derived: `rough`, `mirror`, `back`, share of the drag that becomes noise.
+
+## Shots (`shot.rs`, `guns/*.json`)
+
+One gas flow from the breech to 1.1 m beyond the muzzle: layers of gas that move along (Lagrange) in a tube that widens into a sphere (`fire`). Shocks by artificial viscosity. A shot takes about 0.3 s to calculate.
+
+| Part | How |
+|---|---|
+| Powder | burns the faster the higher the pressure (power 0.85); gas with room for its molecules (Noble, Abel); heat into the steel |
+| Charge | one heavy wall between gas and air, held back until 3 MPa, then friction; once out, the gas streams past it |
+| Air before it | part of the same flow: leaves as a small wave of its own before the bang |
+| Blast | what the flow gives 0.6 m from the muzzle, with suction phase and second shock; a share of the gas (`flash`) burns on in the air within about 1 ms |
+| Direction | Fansler's law for guns: pressure and length grow towards the front (11 dB between front and side, 18 between front and back); below 220 Hz the same all around |
+| Way to the ear | fronts steepen and waves grow longer with their own pressure (weak shocks), then the mirror images, bushes and fronts of the place, each with the blast of its direction |
+| Jet, recoil, steel | noise of the outflowing gas (1 / 300 of its power), the gun thrown back as a dipole, bending tones of the barrels (`steel`: Hz, damping, strength) |
+| Pellets | their shocks while faster than sound (a few metres for buckshot) |
+
+Sawn-off 12 gauge, 305 mm, 34.5 g: 70 MPa, 356 m/s, 13 MPa behind the charge as it leaves; 159 dB at the shooter's ear, 165 beside the muzzle at 1 m, 142 at 10 m. Long barrel (660 mm): about 400 m/s and 4 dB quieter. Tone against recordings of shotguns: within about 5 dB from 60 Hz to 16 kHz; recordings are far more evened out in loudness.
+
+Chosen, not derived: burning speed and starting room (set for the pressure and speed of ordinary 00 buck), `flash`, share of the jet that becomes noise, strength of the steel's tones. Not in it: hammer and primer, the wad's flight, the flash's light, the shadow of the shooter's head and body.

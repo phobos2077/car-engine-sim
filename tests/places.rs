@@ -1,4 +1,5 @@
 use engine_sim::json::Json;
+use engine_sim::shot::{blast_at, fire, Gun, Shot, NEAR};
 use engine_sim::{files, places};
 
 /// Head and the four sounds of an answer.
@@ -84,4 +85,51 @@ fn bad_places_are_refused() {
     let mut e = env("garage");
     e.set("low", Json::Arr(vec![1.2.into(); 6])).unwrap();
     assert!(ask(&e, "pulse", "").is_err());
+}
+
+fn shotgun(change: &[(&str, f64)]) -> Shot {
+    let mut j = files::load("guns", "shotgun").unwrap();
+    for (k, v) in change { j.set(k, (*v).into()).unwrap(); }
+    fire(&Gun::new(&j).unwrap(), 0.03)
+}
+fn most(x: &[f64]) -> f64 { x.iter().fold(0.0, |a, v| a.max(v.abs())) }
+fn db(p: f64) -> f64 { 20.0 * (p / 2e-5).log10() }
+
+/// Pressures and speeds of ordinary 12 gauge shells, levels as measured beside such guns.
+#[test]
+fn shotgun_like_a_real_one() {
+    let (short, long) = (shotgun(&[]), shotgun(&[("barrel", 0.66)]));
+    println!("{:.0} m/s, {:.0} MPa; long {:.0} m/s", short.speed, short.top / 1e6, long.speed);
+    assert!((60e6..85e6).contains(&short.top) && (330.0..390.0).contains(&short.speed) && (385.0..430.0).contains(&long.speed));
+    let at = |s: &Shot, cos: f64, r: f64| db(most(&blast_at(s, cos, r, 192e3)) / r);
+    let (ear, side, far) = (at(&short, -0.97, 0.74), at(&short, 0.0, 1.0), at(&short, 0.0, 10.0));
+    println!("ear {ear:.0}, beside {side:.0}, at 10 m {far:.0}; long, beside {:.0} dB", at(&long, 0.0, 1.0));
+    assert!((152.0..164.0).contains(&ear) && (158.0..170.0).contains(&side));
+    // weak shocks lose more than 1 / r
+    assert!(side - far > 20.0 && side - far < 27.0);
+    assert!(at(&short, 1.0, 1.0) > side + 5.0 && side > at(&short, -1.0, 1.0) + 5.0, "loudest ahead");
+    assert!(at(&long, 0.0, 1.0) < side - 3.0, "a long barrel is quieter");
+}
+
+/// The air before the charge comes first, then the blast, then suction; no false ringing at the end.
+#[test]
+fn blast_has_its_parts() {
+    let s = shotgun(&[]);
+    let p = most(&s.blast);
+    let i = s.blast.iter().position(|v| *v > 0.5 * p).unwrap();
+    assert!(i as f64 / 192e3 > s.out + NEAR / 1200.0 && (i as f64) / 192e3 < s.out + NEAR / 343.0, "faster than sound, slower than the gas");
+    let before = most(&s.blast[..i - 18]);
+    assert!(before > 0.005 * p && before < 0.2 * p, "{before} before {p}");
+    assert!(s.blast[i..i + 400].iter().fold(0.0f64, |a, v| a.min(*v)) < -0.05 * p);
+    let step = s.blast[i + 1000..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+    assert!(step < 0.01 * p, "{step} against {p}");
+}
+
+#[test]
+fn gun_fires_everywhere() {
+    let gun = files::load("guns", "shotgun").unwrap().text();
+    for (name, e) in files::all("environments") {
+        let (h, x) = ask(&e, "gun", &format!(",\"true_ear\":2,\"gun\":{gun}")).unwrap();
+        assert!(x.iter().all(|c| c.iter().all(|v| v.is_finite())) && h.f("peak") > 135.0 && h.f("peak") < 185.0, "{name} {}", h.f("peak"));
+    }
 }

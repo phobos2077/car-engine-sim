@@ -21,13 +21,15 @@ Choose one in the list of engines on the page:
 
 ## Environments
 
-The page **Environments** (link at the top left) shows how sound travels in the places the simulator knows: open desert, a street between houses, a garage, the car's cabin, the engine bay, bare ground. Choose what makes the sound (a short pulse, a bullet flying past, a falling drum, pot or grenade), move it and the ear, change how much each wall throws back, and watch the waves in slow motion. The finished sound can be played with and without its echoes. Double click on the ground: the ear goes there.
+The page **Environments** (link at the top left) shows how sound travels in the places the simulator knows: open desert, a street between houses, a garage, the car's cabin, the engine bay, bare ground. Choose what makes the sound (a short pulse, a bullet flying past, a falling drum, pot or grenade, a shotgun), move it and the ear, change how much each wall throws back, and watch the waves in slow motion. The finished sound can be played with and without its echoes. Double click on the ground: the ear goes there.
 
 Every environment is a small file in `environments/`: walls, how much they throw back, bushes or ledges. A new file there appears in the list.
 
+The **shotgun** is calculated from the primer on: the powder burns, pushes the charge and the air before it through the barrel, the gas bursts out and partly burns on. "At the gun" shows the barrel cut open; use 1/5000 of real time. Barrel, powder and charge can be changed. Its data is `guns/shotgun.json`; more files there appear in the list of sources.
+
 ## Your own engine
 
-`engine_sim export` writes the built-in engines, scenarios and environments as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
+`engine_sim export` writes the built-in engines, scenarios, environments and guns as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
 
 ## Sound files
 

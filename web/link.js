@@ -15,6 +15,7 @@ class Program {
   async control(w) { if (this.busy) return; this.busy = true; try { await this.post('control', w); } catch { /* the stream reports it */ } this.busy = false; }
   change(engine) { return this.post('engine', engine); }
   async environments() { return (await fetch('api/environments')).json(); }
+  async guns() { return (await fetch('api/guns')).json(); }
   async place(q) { const r = await fetch('api/place', { method: 'POST', body: JSON.stringify(q) }); if (!r.ok) throw Error(await r.text()); return r.arrayBuffer(); }
   async responses(engine, pos, ground, place) { const r = await fetch(`api/live/${this.id}/responses/${pos.join(',')}/${ground}/${place}`); if (!r.ok) throw Error(await r.text()); return r.arrayBuffer(); }
 }
@@ -23,6 +24,7 @@ class Browser {
   worker(on) { const w = new Worker(new URL('engine-worker.js', import.meta.url), { type: 'module' }); w.onmessage = e => on(e.data); w.onerror = e => on({ failed: e.message || 'the worker did not start' }); return w; }
   async engines() { return (await fetch(new URL('engines.json', import.meta.url))).json(); }
   async environments() { return (await fetch(new URL('environments.json', import.meta.url))).json(); }
+  async guns() { return (await fetch(new URL('guns.json', import.meta.url))).json(); }
   async start(engine, onBytes, onLost) { this.w?.terminate(); const w = this.w = this.worker(m => { if (w !== this.w) return; if (m.bytes) onBytes(m.bytes); if (m.failed) { console.error(m.failed); onLost('The calculation stopped. '); } }); w.postMessage({ change: engine }); }
   async control(w) { this.w?.postMessage({ control: w }); }
   async change(engine) { this.w?.postMessage({ change: engine }); }

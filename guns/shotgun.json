@@ -1,0 +1,21 @@
+{
+  "title": "Sawn-off shotgun, 12 gauge",
+  "note": "Side by side double with 305 mm barrels, one shell of 00 buckshot: nine lead pellets of 3.5 g and a plastic wad.",
+  "bore": 0.0185,
+  "barrel": 0.305,
+  "powder": 0.0019,
+  "load": 0.0345,
+  "pellets": 9,
+  "pellet_d": 0.0084,
+  "pellet_drag": 0.006,
+  "spread_deg": 3.5,
+  "burn": 0.9,
+  "force": 1.0e6,
+  "room": 5.0e-6,
+  "start": 3.0e6,
+  "flash": 0.3,
+  "mass": 2.3,
+  "steel": [[205, 0.02, 2.0e-5], [1240, 0.008, 5.0e-6], [2130, 0.006, 3.0e-6], [3470, 0.005, 2.0e-6], [5200, 0.005, 1.5e-6], [6800, 0.004, 1.0e-6]],
+  "head": [0, 0.17, -0.72],
+  "order": 0
+}

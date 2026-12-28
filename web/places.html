@@ -43,7 +43,7 @@ a { color: #ffb27a; }
   <div id="tags" aria-hidden="true"></div>
   <div id="shows" class="over">
     <nav aria-label="Views"><a href="./">Engine</a><b aria-current="page">Environments</b><a href="runs" data-program>Finished runs</a></nav>
-    <div class="seg" id="looks" role="group" aria-label="View"><button data-v="place">Whole place</button><button data-v="ear">At the ear</button><button data-v="top">From above</button></div>
+    <div class="seg" id="looks" role="group" aria-label="View"><button data-v="place">Whole place</button><button data-v="ear">At the ear</button><button data-v="top">From above</button><button data-v="gun" hidden>At the gun</button></div>
     <div class="bar"><label class="c"><input type="checkbox" data-s="ground" checked> waves on the ground</label><label class="c"><input type="checkbox" data-s="walls" checked> on the walls</label><label class="c"><input type="checkbox" data-s="upright"> upright slice</label><label class="c"><input type="checkbox" data-s="rays" checked> arriving echoes</label></div>
   </div>
   <div id="note" class="over" role="status"></div>
@@ -61,6 +61,11 @@ a { color: #ffb27a; }
   <table id="now"><tbody></tbody></table>
   <p class="soft">Quiet sounds also play quieter, by a little less than half of the real difference.</p>
   <p class="soft">Echo of the place: the time a loud sound takes to fall by 60 dB, measured on its first 25 dB.</p>
+  <div id="inside" hidden>
+    <h2>In the barrel</h2>
+    <canvas id="bore" style="width:100%;height:210px;display:block;border-radius:6px;background:#101213" aria-label="Gas pressure along the barrel over time"></canvas>
+    <p class="soft">From left to right: breech to a hand's breadth past the muzzle (dashed). From top to bottom: time after the primer. White: the charge. Orange: edge of the powder gas. Curve: pressure at the breech.</p>
+  </div>
   <h2 id="wallsTitle">Walls</h2>
   <p class="soft">Share of the sound a wall throws back. 0 = open.</p>
   <div id="walls"></div>
@@ -71,7 +76,7 @@ a { color: #ffb27a; }
     <div class="seg" id="speeds" role="group" aria-label="Speed of the picture"></div>
     <button id="listen" class="main">Listen</button><button id="dry">Without echoes</button>
     <label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
-    <label class="c"><input type="checkbox" id="true" checked> as loud as in life, for the ear</label>
+    <label class="c">Played <select id="true"><option value="1">as the ear hears it at full loudness</option><option value="2">natural tone, echoes lifted</option><option value="0">unchanged</option></select></label>
   </div>
   <canvas id="time" aria-label="Sound at the ear over time; drag to move through it"></canvas>
   <div class="key"><span><i style="background:#ecebe6"></i>direct</span><span><i style="background:#f0a04c"></i>one bounce</span><span><i style="background:#d9583f"></i>two or more</span><span><i style="background:#6fb7e6"></i>bushes, ledges, posts (waves drawn 5 x stronger)</span><span id="clock"></span></div>
