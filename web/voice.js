@@ -48,7 +48,7 @@ async function ask() {
     quiet = wish.on || top > 2e-3 ? 0 : quiet + n;
     if (live) { const a = ctx.createBufferSource(), c = ctx.createBuffer(1, n, FS); c.copyToChannel(m, 0); a.buffer = c; let t = heardFrom + made / FS; if (t < ctx.currentTime + .005) { heardFrom += ctx.currentTime + .05 - t; t = heardFrom + made / FS; } a.connect(dry); a.connect(conv); a.start(t); }
     made += n;
-  } catch (e) { if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
+  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
   clock(); ask(); // until there is enough ahead, however slow the picture is
 }
 const clock = () => { if (speed === 1 && ctx) now = clamp((ctx.currentTime - (ctx.outputLatency || 0) - heardFrom) * FS, 0, made); };
