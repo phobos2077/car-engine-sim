@@ -8,7 +8,7 @@
 use crate::dsp;
 use crate::json::Json;
 use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
-use crate::loops::{for_the_ear, spl, SETS};
+use crate::loops::{file_level, for_the_ear, spl, SETS};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -30,6 +30,21 @@ pub struct Table {
 /// (A-weighted level in dB SPL, the same in dBFS of the file written with `g`), rms over all ears, of sound that is played
 /// at `rate` samples a second (a loop over the crank angle is not played at the rate of its file).
 pub fn a_weighted(x: &[Vec<f32>], g: f32, rate: f64) -> (f64, f64) {
+    // +2 dB: the weighting is 0 dB at 1 kHz
+    weighted(x, g, rate, |f2| {
+        let a = 12194f64.powi(2) * f2 * f2 / ((f2 + 20.6f64.powi(2)) * ((f2 + 107.7f64.powi(2)) * (f2 + 737.9f64.powi(2))).sqrt() * (f2 + 12194f64.powi(2)));
+        a * a * 10f64.powf(0.2)
+    })
+}
+/// The same as broadcasting measures loudness (K, ITU-R BS.1770): less strict with bass.
+pub fn k_weighted(x: &[Vec<f32>], g: f32, rate: f64) -> (f64, f64) {
+    weighted(x, g, rate, |f2| {
+        let (h, s) = (f2 / (f2 + 38.1f64.powi(2)), f2 / 1500f64.powi(2));
+        h * h * 10f64.powf(0.4 * s * s / (1.0 + s * s))
+    })
+}
+/// `w`: weight of the power, from the square of the frequency.
+fn weighted(x: &[Vec<f32>], g: f32, rate: f64, w: impl Fn(f64) -> f64) -> (f64, f64) {
     let mut sum = 0.0;
     for c in x {
         let n = c.len().next_power_of_two();
@@ -38,11 +53,9 @@ pub fn a_weighted(x: &[Vec<f32>], g: f32, rate: f64) -> (f64, f64) {
         dsp::fft(&mut re, &mut im);
         let e: f64 = (0..n).map(|k| {
             let f2 = (k.min(n - k) as f64 * rate / n as f64).powi(2);
-            let a = 12194f64.powi(2) * f2 * f2 / ((f2 + 20.6f64.powi(2)) * ((f2 + 107.7f64.powi(2)) * (f2 + 737.9f64.powi(2))).sqrt() * (f2 + 12194f64.powi(2)));
-            (re[k] * re[k] + im[k] * im[k]) * a * a
+            (re[k] * re[k] + im[k] * im[k]) * w(f2)
         }).sum();
-        // +2 dB: the weighting is 0 dB at 1 kHz
-        sum += e * 10f64.powf(0.2) / n as f64 / c.len() as f64;
+        sum += e / n as f64 / c.len() as f64;
     }
     let r = (sum / x.len() as f64).sqrt().max(1e-9);
     (20.0 * (r / 2e-5).log10(), 20.0 * (r * g as f64).log10())
@@ -181,7 +194,7 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
         write_wav(out, &format!("{set}_catch"), &catch[i], g)?;
         let tail = piece(&catch[i], 2.3, 1.0, 0.0, 0.0);
         let r = (tail.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / tail.len() as f64).sqrt().max(1e-9);
-        table.catch.push((true_level[i], 20.0 * (r * g as f64).log10()));
+        table.catch.push((true_level[i], file_level(eng, i, &tail, g, 48e3, 20.0 * (r * g as f64).log10())));
     }
     Ok(table)
 }

@@ -104,6 +104,6 @@
     }
   },
   "listener": {"pos": [-3.6, 1.6, 2.6], "ground": 0.85},
-  "loops": {"inside_target": 78, "inside_range": 0.62, "idle_secs": 6},
+  "loops": {"inside_target": 78, "inside_range": 0.62, "inside_level": 3.5, "bangs": 0, "idle_secs": 6},
   "order": -1
 }

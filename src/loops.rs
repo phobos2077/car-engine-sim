@@ -73,6 +73,12 @@ pub fn for_the_ear(e: &Json, set: usize, x: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
     if set == 0 && range > 0.0 { ear::heard(&x, e.f_or("loops.inside_target", 78.0), range) } else { x }
 }
 
+/// Level of a file for the game's table: `rms`, or its loudness where the ear's correction is in.
+pub fn file_level(e: &Json, set: usize, x: &[Vec<f32>], g: f32, rate: f64, rms: f64) -> f64 {
+    if set > 0 || e.f_or("loops.inside_range", 0.0) <= 0.0 { return rms; }
+    starter_set::k_weighted(x, g, rate).1 + e.f_or("loops.inside_level", 0.0)
+}
+
 /// dB SPL, rms over all ears.
 pub fn spl(x: &[Vec<f32>]) -> f64 {
     20.0 * ((x.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / x.len() as f64).sqrt().max(1e-9) / 2e-5).log10()
@@ -122,7 +128,9 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
                             c
                         }).collect() };
                         let level = spl(&cut(&x));
-                        Ok((level, save(out, &format!("{set}_{n}"), &cut(&for_the_ear(eng, k, x)))?.1))
+                        let x = cut(&for_the_ear(eng, k, x));
+                        let g = 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max);
+                        Ok((level, file_level(eng, k, &x, g, 48e3, save(out, &format!("{set}_{n}"), &x)?.1)))
                     }).collect()
                 };
                 match one() {
@@ -146,16 +154,21 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
         (a(t).0, a(x).1)
     }).collect();
     let starter = starter_set::write(eng, out)?;
+    // the corrected loops are evened out by their loudness: their level is that of a few deep tones
+    let file = |set: usize, i: usize, x: &[Vec<f32>], rms: f64| -> f64 {
+        let g = 0.89 / x.iter().map(|c| dsp::peak(c)).fold(1e-9, f32::max);
+        file_level(&e, set, x, g, RPMS[i / LOADS.len()] / 120.0 * PER_CYCLE as f64, rms)
+    };
     for (i, l) in loops.iter().enumerate() {
         let name = format!("{:04}_{}", RPMS[i / LOADS.len()] as u32, LOADS[i % LOADS.len()].0);
-        rows.push((i, l.iter().zip(SETS).zip(&truth[i]).map(|((x, set), t)| Ok((spl(t), save(out, &format!("{set}_{name}"), x)?.1))).collect::<Result<_, String>>()?));
+        rows.push((i, l.iter().enumerate().zip(&truth[i]).map(|((k, x), t)| Ok((spl(t), file(k, i, x, save(out, &format!("{}_{name}", SETS[k]), x)?.1)))).collect::<Result<_, String>>()?));
     }
     rows.sort_by_key(|x| x.0);
     let list = |k: usize, set: usize, i0: usize| -> String {
         (0..RPMS.len()).map(|r| { let v = rows[i0 + r * LOADS.len()].1[set]; format!("{:.1}", if k == 0 { v.0 } else { v.1 }) }).collect::<Vec<_>>().join(", ")
     };
     let mut g = format!("class_name EngineLoops\nextends RefCounted\n## Written by `engine_sim loops`; do not edit.\n## {}.\n\nconst CYCLE_SAMPLES: int = {PER_CYCLE}      ## samples per engine cycle (two turns) in every loop\nconst RATE: float = 48000.0\nconst RPM: Array[float] = {:?}\nconst LOADS: Array[String] = {:?}\n", eng.s("title"), RPMS, LOADS.map(|l| l.0));
-    for (k, name, what) in [(0, "SPL", "level at the listening place (dB SPL, rms)"), (1, "FILE_DB", "level of the file (dBFS, rms)")] {
+    for (k, name, what) in [(0, "SPL", "level at the listening place (dB SPL, rms)"), (1, "FILE_DB", "level of the file (dBFS, rms; loudness where the ear's correction is in)")] {
         g += &format!("## set -> [off, full] -> per speed: {what}\nconst {name}: Dictionary = {{\n");
         for (i, set) in SETS.iter().enumerate() {
             g += &format!("\t&\"{set}\": [[{}],\n\t\t[{}]],\n", list(k, i, 0), list(k, i, 1));
@@ -170,7 +183,9 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
         }
     }
     for (i, set) in SETS.iter().enumerate() {
-        g += &format!("\t&\"{set}_catch\": Vector2({:.1}, {:.1}),\n", starter.catch[i].0, starter.catch[i].1);
+        // where files are levelled by loudness, the end of the catch is as loud as the idle loop it hands over to
+        let level = if i == 0 && e.f_or("loops.inside_range", 0.0) > 0.0 { rows[0].1[i].0 } else { starter.catch[i].0 };
+        g += &format!("\t&\"{set}_catch\": Vector2({:.1}, {:.1}),\n", level, starter.catch[i].1);
     }
     g += "}\n";
     for (name, what, v) in [("STARTER", "the cranking engine: (A-weighted level at the listening place, A-weighted level of the file)", &starter.crank), ("IDLE_A", "the same of the idle loop off the throttle", &idle)] {
@@ -227,6 +242,10 @@ fn one_loop(e: &Json, i: usize) -> Result<Pair, String> {
     let dur = (cycles as f64 + 3.0) * 120.0 / rpm + 1.5;
     // pipes as warm as in normal driving: minutes at full throttle would heat them until the exhaust turns shrill
     let sc = Json::parse(&format!(r#"{{"duration":{dur},"start":{{"rpm":{rpm},"warm":2.0}},"tracks":{{"rpm":[[0,{rpm}]],"throttle":[[0,{0}],[0.05,{0}],[0.15,{thr}]]}}}}"#, if thr > 0.0 { 0.05 } else { 0.0 }))?;
+    // off the throttle a lone bang in the pipe would come back with every turn of the loop
+    let mut e = e.clone();
+    if thr == 0.0 && e.f_or("loops.bangs", 1.0) == 0.0 { e.set("exhaust.afterfire", Json::Num(0.0))?; }
+    let e = &e;
     let t = run(e, &sc, Grid::default(), 1 + i as u64, &|_| {})?;
     // the echoes need a moment to build up
     let from = t.tele.partition_point(|x| x.t < t.tele[0].t + 0.9);
