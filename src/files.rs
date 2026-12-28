@@ -9,10 +9,11 @@ macro_rules! inside {
 const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastback" "fastback_muscle" "fastback_raw");
 const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
 const GUNS: &[(&str, &str)] = inside!("guns": "shotgun" "revolver" "m16");
+const VOICES: &[(&str, &str)] = inside!("voices": "man" "woman");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");
 
 pub const PAGES: &[(&str, &str)] = &[
-    ("index.html", include_str!("../web/index.html")), ("runs.html", include_str!("../web/runs.html")), ("places.html", include_str!("../web/places.html")), ("gl.js", include_str!("../web/gl.js")),
+    ("index.html", include_str!("../web/index.html")), ("runs.html", include_str!("../web/runs.html")), ("places.html", include_str!("../web/places.html")), ("voice.html", include_str!("../web/voice.html")), ("voice.js", include_str!("../web/voice.js")), ("body.js", include_str!("../web/body.js")), ("gl.js", include_str!("../web/gl.js")),
     ("link.js", include_str!("../web/link.js")), ("live.js", include_str!("../web/live.js")), ("panel.js", include_str!("../web/panel.js")),
     ("scene.js", include_str!("../web/scene.js")), ("sound.js", include_str!("../web/sound.js")), ("places.js", include_str!("../web/places.js")),
 ];
@@ -23,7 +24,7 @@ pub fn page(name: &str) -> Option<&'static str> {
     PAGES.iter().find(|p| p.0 == name).map(|p| p.1)
 }
 pub fn built_in(kind: &str) -> &'static [(&'static str, &'static str)] {
-    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, _ => SCENARIOS }
+    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, "voices" => VOICES, _ => SCENARIOS }
 }
 
 /// `name`: JSON text, a path ending in .json, or a name in the own folder or in the program.

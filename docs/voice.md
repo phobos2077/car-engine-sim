@@ -1,0 +1,78 @@
+# The voice
+
+A human voice calculated from the body: lungs, windpipe, vocal folds, throat, mouth, nose. No recording is played and no pulse or filter is drawn; pitch, timbre and breath noise come out of the calculation. The page **Voice** shows it in 3D; `engine_sim voice "A O U E I"` writes a WAV.
+
+It uses the engine's way of working (one-dimensional pipes, boundary layer from four relaxations, turbulence by Strouhal number, data in JSON) with solvers of its own, because the waves in a throat are small enough to be linear, and its walls and its valve are soft.
+
+## Model
+
+192 000 steps per second (browser: 96 000), cells of 2 mm (4 mm). About 0.2 s of computing per second of sound.
+
+| Part | How | File |
+|---|---|---|
+| Lungs | pressure given by the breathing muscles, follows orders within about 50 ms; airway resistance; air is used up and fetched again | `voice.rs` |
+| Windpipe and bronchi | 15 generations after Weibel with their real lengths, widths and numbers, as one tube of changing width with the wall area of all branches | `tract.rs` |
+| Throat and mouth | leapfrog for pressure and flow in cells of changing width; two dead ends beside the larynx (piriform fossae); the nose behind the soft palate | `tract.rs` |
+| Soft walls | every cell has a wall with weight, stiffness and damping: 15.4 kg/m2, 380 kPa/m from Hanna et al. The shut throat then swings at about 200 Hz, as measured on people | `tract.rs` |
+| Losses | friction and heat in the boundary layer (Kirchhoff), times 5 in the airways and 8 in the throat: real ones are several times those of a smooth pipe | `tract.rs` |
+| Vocal folds | 2 folds x 12 slices x 3 masses (lower edge, upper edge, muscle), 72 in all. Tension runs along the slices as in a string, so the folds close like a zip. Impact, slime that is never the same twice, stiffening and damping that grow with the swing | `folds.rs` |
+| Muscles of the larynx | stretch, thickness, tension from the activity of two muscles (Titze, Story 2002) and the measured stress of mucosa, ligament and muscle (Alzamendi et al. 2021) | `folds.rs` |
+| Air in the glottis | Bernoulli with separation behind the narrowest place, inertia, friction between close walls; pushes on every slice | `folds.rs` |
+| Hiss | force of the jet on what stands in its way, above a Reynolds number of 700; the same at the narrowest place of the mouth above 1500 | `voice.rs` |
+| Lips, nostrils | resistance and inertance in parallel (Flanagan); from about 600 Hz up the head throws the sound forward; a share of what the walls do is heard through the skin | `voice.rs` |
+| Unrest | slow random twitches of the muscles, heartbeat | `voice.rs` |
+| Pitch | a singer's way: the muscles are set for the wished pitch and corrected by what is heard, not before 0.1 s | `voice.rs` |
+
+Nothing makes the folds swing except the breath. The man's voice starts between 120 and 200 Pa, the woman's between 300 and 350 Pa (people: roughly 200 to 400). More pressure is louder; folds that stay apart at the back sound softer and breathier (0.5 mm: 10 to 14 dB less); the woman's stay silent when pressed together by 0.1 mm at normal breath.
+
+## Vowels
+
+`voices/*.json` holds the width of throat and mouth at 44 places from glottis to lips. They began as the mean shape and the two modes of an adult's vowels from magnetic resonance pictures (Story 2005). The signs of the modes were lost in the source's print and follow from the smooth course. `examples/tune_voice.rs` then changes them as little as possible until the resonances are those of the reference (`wanted`). The woman's throat is 15 % shorter, most of it below the soft palate, her folds are shorter and thinner.
+
+References: vowels held by voices of Qwen3-TTS (`tools/voice_refs.py`), compared by `tools/voice_compare.py`. Formants in Hz, reference / simulated:
+
+| | Man F1 | F2 | F3 | Woman F1 | F2 | F3 |
+|---|---|---|---|---|---|---|
+| A | 732 / 743 | 1260 / 1278 | 2469 / 2511 | 953 / 806 | 1552 / 1310 | 3229 / 2965 |
+| O | 436 / 453 | 787 / 769 | 2593 / 2677 | 445 / 505 | 950 / 848 | 3109 / 2996 |
+| U | 350 / 364 | 697 / 720 | 2528 / not readable | 380 / 376 | 787 / 763 | 3371 / 2906 |
+| E | 463 / 476 | 1748 / 1750 | 2504 / 2532 | 589 / 597 | 2366 / 2390 | 3042 / 3049 |
+| I | 271 / 304 | 2170 / 2153 | 2714 / 2755 | 328 / 322 | 2831 / 2740 | 3631 / 3396 |
+
+The woman's A was fitted between the reference's held and short vowels and to usual values, hence the distance. The reference itself scatters by 5 to 10 % between takes, and at a woman's pitch a formant can only be read to about half the pitch. Mean difference of the smoothed spectra from 100 Hz to 8 kHz: 4.6 to 6.5 dB for the man, 4.5 to 10.6 dB for the woman (largest: A, where the reference has more bass).
+
+## Checks (`tests/voice.rs`)
+
+| Check | Result |
+|---|---|
+| Even tube, first three resonances | within 1.2 % of theory with end correction |
+| Damping by the boundary layer, 500 and 2000 Hz | within 22 % of Kirchhoff |
+| Shut throat on its soft walls | within 8 % of theory; people: 210 Hz |
+| First three resonances of all ten vowels | within 3 % of `wanted` |
+| Air out of mouth and nose against air out of the lungs | within 5 % (the walls store some) |
+| Pitch, 90 to 210 Hz and 165 to 380 Hz | within 6 % |
+| Man: mean flow, greatest flow, loudness at 1 m | about 170 ml/s, 375 ml/s, 65 dB on A |
+| Woman | about 85 ml/s, 160 ml/s, 59 dB on A |
+| 60 wild orders in a row, both voices, both grids | no break |
+
+## Page
+
+`web/voice.html`, `voice.js` (orders, sound), `body.js` (WebGL 2, same helpers as the engine). The page asks for the next piece of sound about 0.1 s ahead and shows what is being heard. At full speed the folds are shown as under a stroboscope: one swing, stretched. Slow motion (1/20 to 1/2000) shows every moment, silently.
+
+Calculated in the picture: pressures (colour), widths of throat and mouth and so the tongue, edges of the folds, breath, waves outside. Drawn: skin, bones, cartilage, how the airways lie, the jaw's angle, the side to side width of the mouth. The waves pass the body as if it were not there.
+
+## Limits
+
+- One dimension: no cross modes, so above about 5 kHz only the general level is meaningful.
+- Chosen, not derived: damping of the tissue and how it grows, impact stiffness, strength of the hiss, the share heard through the skin (0.3), `effort` (more breath for narrow vowels), size of the unrest.
+- The folds move sideways only; no ventricle or false folds in the flow.
+- Vowels only. The nose works (try the soft palate), but there are no consonants, and the tongue moves in a straight line from shape to shape.
+- A high I or U, whose first resonance lies at the pitch, can make the voice jump, as it does with untrained singers.
+
+## Own voice
+
+Copy a file of `voices/`, change it, start the program beside the folder: it appears in the list. New resonances: write them into `wanted`, then `cargo run --release --example tune_voice voices/mine.json`.
+
+## Sources
+
+Story, A parametric model of the vocal tract area function (JASA 2005); Story, Titze, Voice simulation with a body-cover model (JASA 1995); Titze, Story, Rules for controlling low-dimensional vocal fold models (JASA 2002); Alzamendi et al., Triangular body-cover model of the vocal folds (JASA 2022, arXiv 2108.01115); Hanna, Smith, Wolfe, Frequencies, bandwidths and magnitudes of vocal tract resonances (JASA 2016) and How the acoustic resonances of the subglottal tract affect the impedance spectrum (JASA 2018); Weibel, Morphometry of the Human Lung (1963); Flanagan, Speech Analysis, Synthesis and Perception. Read for this: Story 2005, Alzamendi, both papers by Hanna; the others are used as these and textbooks cite them.

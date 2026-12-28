@@ -1,0 +1,494 @@
+//! A human voice: lungs push air through the branching airways, the vocal folds chop it (`folds.rs`), throat, mouth and nose with
+//! their soft walls shape it (`tract.rs`), lips, nostrils and skin let it out. Vowels are shapes of the throat and mouth. The body
+//! gets orders (`Wish`); muscles follow them with their own delay and unrest. Data: voices/*.json.
+use crate::dsp::Decimator;
+use crate::folds::{Folds, Larynx};
+use crate::json::Json;
+use crate::noise::{Rng, Turb};
+use crate::tract::{Branch, Mouth, Tube, Wall, MU, RHO};
+use std::collections::BTreeMap;
+use std::f64::consts::{PI, TAU};
+use std::sync::Mutex;
+
+pub const FS: f64 = 48e3;
+/// Steps between two looks at the muscles.
+const TICK: u32 = 32;
+/// Distance (m) of the sound this gives.
+pub const NEAR: f64 = 1.0;
+pub const OUT: [&str; 3] = ["mouth", "nose", "skin"];
+
+/// Orders to the body.
+#[derive(Clone, Debug)]
+pub struct Wish {
+    /// folds together and breath on
+    pub on: bool,
+    /// how much of each vowel, by name
+    pub shape: Vec<(String, f64)>,
+    pub pitch: f64,
+    /// pressure in the lungs (Pa)
+    pub push: f64,
+    /// half gap at the back end of the folds (m)
+    pub gap: f64,
+    /// thyroarytenoid 0..1: thick, short folds
+    pub body: f64,
+    /// opening of the soft palate to the nose, 0..1
+    pub nose: f64,
+    /// depth of the vibrato (share of the pitch), and unrest of the muscles (1 = natural)
+    pub vibrato: f64,
+    pub unrest: f64,
+    /// fetch air by itself between the words
+    pub breathe: bool,
+}
+impl Wish {
+    pub fn of(j: &Json) -> Wish {
+        Wish { on: false, shape: vec![], pitch: j.f_or("pitch", 115.0), push: j.f_or("push", 800.0), gap: j.f_or("gap", 0.0), body: j.f_or("body", 0.25), nose: 0.0, vibrato: 0.0, unrest: 1.0, breathe: false }
+    }
+    /// {"on", "shape": {"A": 1, ..}, "pitch", "push", "gap" (mm), "body", "nose", "vibrato", "unrest"}; what is missing stays.
+    pub fn take(&mut self, j: &Json) {
+        if let Some(Json::Bool(b)) = j.at("on") { self.on = *b; }
+        if let Some(Json::Bool(b)) = j.at("breathe") { self.breathe = *b; }
+        if let Some(Json::Obj(m)) = j.at("shape") { self.shape = m.iter().filter_map(|(k, v)| v.num().filter(|v| *v > 0.0).map(|v| (k.clone(), v))).collect(); }
+        for (k, x, scale, lo, hi) in [("pitch", &mut self.pitch, 1.0, 50.0, 700.0), ("push", &mut self.push, 1.0, 0.0, 3000.0), ("gap", &mut self.gap, 1e-3, -0.6e-3, 4e-3), ("body", &mut self.body, 1.0, 0.0, 0.8),
+            ("nose", &mut self.nose, 1.0, 0.0, 1.0), ("vibrato", &mut self.vibrato, 1.0, 0.0, 0.1), ("unrest", &mut self.unrest, 1.0, 0.0, 4.0)] {
+            if let Some(v) = j.at(k).and_then(|v| v.num()).filter(|v| v.is_finite()) { *x = (v * scale).clamp(lo, hi); }
+        }
+    }
+}
+
+/// A muscle's way to its goal: twice first order, no overshoot.
+#[derive(Clone, Copy, Default)]
+struct Slow { a: f64, x: f64 }
+impl Slow {
+    fn at(x: f64) -> Slow { Slow { a: x, x } }
+    #[inline]
+    fn go(&mut self, goal: f64, tau: f64, dt: f64) -> f64 {
+        let k = 1.0 - (-dt / tau).exp();
+        self.a += k * (goal - self.a);
+        self.x += k * (self.a - self.x);
+        self.x
+    }
+}
+
+/// Points of a vowel's shape from the glottis to the lips: diameter in mm, and its length (m). `push`: share of the usual breath; the
+/// mouth lets less out of a narrow vowel, and speakers make up for a part of it.
+struct Shape { name: String, len: f64, d: Vec<f64>, push: f64 }
+
+pub struct Voice {
+    pub wish: Wish,
+    over: usize,
+    dt: f64,
+    shapes: Vec<Shape>,
+    pub airway: Tube,
+    pub tract: Tube,
+    /// dead ends beside the throat; the last one is the nose
+    pub sides: Vec<Branch>,
+    into: Vec<(usize, f64, f64)>,
+    lips: Mouth,
+    pub folds: Folds,
+    dec: Decimator,
+    // muscles
+    d: Vec<Slow>,
+    len: Slow,
+    lung: Slow,
+    gap: Slow,
+    ct: Slow,
+    ta: Slow,
+    palate: Slow,
+    effort: Slow,
+    rest_gap: f64,
+    port: f64,
+    lung_r: f64,
+    /// air left in the lungs (m3) above empty
+    pub air: f64,
+    full: f64,
+    rested: f64,
+    gasp: bool,
+    pub press: f64,
+    // hearing oneself
+    pub pitch: f64,
+    pub learnt: f64,
+    usual: f64,
+    at_first: f64,
+    period: f64,
+    crossed: bool,
+    odd: u32,
+    heard: f64,
+    mean: f64,
+    top: f64,
+    rng: Rng,
+    shake: [Slow; 3],
+    noise: [Turb; 4],
+    hiss: f64,
+    rub: f64,
+    kicks: [(usize, f64, f64); 4],
+    skin: f64,
+    last: [f64; 3],
+    shelf: [f64; 3],
+    ticks: u32,
+    pub time: f64,
+    pub flow: f64,
+    pub film: Vec<f32>,
+    /// a picture every so many samples, 0 = none
+    pub filming: u32,
+}
+
+fn wall(j: Option<&Json>, d: [f64; 3]) -> Wall {
+    let g = |k: &str, d: f64| j.map_or(d, |j| j.f_or(k, d));
+    Wall { m: g("mass", d[0]).max(0.1), b: g("damping", d[1]), k: g("stiffness", d[2]) }
+}
+fn along(d: &[f64], x: f64) -> f64 {
+    let s = (x * d.len() as f64 - 0.5).clamp(0.0, d.len() as f64 - 1.0);
+    let i = (s as usize).min(d.len().max(2) - 2);
+    d[i] + (d[i + 1] - d[i]) * (s - i as f64)
+}
+
+impl Voice {
+    /// `over`: steps per sample at 48 kHz (4 = fine, 2 = light).
+    pub fn new(j: &Json, over: usize, seed: u64) -> Result<Voice, String> {
+        let over = over.clamp(2, 8);
+        let dt = 1.0 / (FS * over as f64);
+        let Some(Json::Obj(v)) = j.at("vowels") else { return Err("a voice needs vowels".into()) };
+        let mut shapes = vec![];
+        for (n, s) in v {
+            let (len, d) = (s.f_or("length", 0.0), s.nums("d"));
+            if !(0.06..0.3).contains(&len) || d.len() < 4 || d.iter().any(|d| !(0.3..60.0).contains(d)) { return Err(format!("vowel {n}: length in m and at least four diameters in mm expected")); }
+            shapes.push(Shape { name: n.clone(), len, d, push: j.f_or(&format!("effort.{n}"), 1.0) });
+        }
+        let points = shapes[0].d.len();
+        if shapes.iter().any(|s| s.d.len() != points) { return Err("all vowels need the same number of diameters".into()); }
+        let first = shapes.iter().position(|s| s.name == "neutral").unwrap_or(0);
+        let shortest = shapes.iter().map(|s| s.len).fold(j.f_or("tract.shortest", 1.0), f64::min);
+        let loss = j.f_or("tract.loss", 5.0);
+        let soft = wall(j.at("tract.wall"), [15.4, 6.0e3, 3.8e5]);
+        let mut tract = Tube::new(shortest, dt, soft, loss);
+        let s = &shapes[first];
+        tract.shape(s.len, |x| PI / 4.0 * (along(&s.d, x) * 1e-3).powi(2), 0.0);
+        // airways: from the glottis down [length m, diameter m, how many side by side]
+        let gen: Vec<[f64; 3]> = j.at("airways.tubes").map_or(vec![], |t| t.arr().iter().filter_map(|g| <[f64; 3]>::try_from(g.arr().iter().filter_map(|v| v.num()).collect::<Vec<_>>()).ok()).collect());
+        if gen.is_empty() { return Err("a voice needs airways.tubes".into()); }
+        let long: f64 = gen.iter().map(|g| g[0]).sum();
+        let mut airway = Tube::new(long, dt, wall(j.at("airways.wall"), [15.4, 6.0e3, 3.8e5]), j.f_or("airways.loss", 5.0));
+        airway.many(long, |x| {
+            let mut z = (1.0 - x) * long;
+            for g in &gen { if z <= g[0] { return (PI / 4.0 * g[1] * g[1] * g[2], g[2]); } z -= g[0]; }
+            let g = gen[gen.len() - 1];
+            (PI / 4.0 * g[1] * g[1] * g[2], g[2])
+        }, 0.0);
+        let mut sides = vec![];
+        for b in j.at("tract.sides").map_or(&[][..], |t| t.arr()) {
+            let (l, a) = (b.f_or("length", 0.0), b.f_or("area", 0.0));
+            if !(0.004..0.2).contains(&l) || a <= 0.0 { return Err("tract.sides: length and area expected".into()); }
+            let mut t = Tube::new(l, dt, soft, loss);
+            // pockets narrow towards their end
+            t.shape(l, |x| a * (1.3 - 0.6 * x), 0.0);
+            sides.push(Branch::new(t, b.f_or("at", 0.02), false));
+        }
+        let (nl, nd) = (j.f_or("nose.length", 0.11), j.nums("nose.d"));
+        let nd = if nd.len() < 2 { vec![8.0, 20.0, 24.0, 18.0, 14.0, 12.0] } else { nd };
+        let mut t = Tube::new(nl, dt, soft, j.f_or("nose.loss", 12.0));
+        t.shape(nl, |x| PI / 4.0 * (along(&nd, x) * 1e-3).powi(2), 0.0);
+        sides.push(Branch::new(t, j.f_or("nose.at", 0.085), true));
+        let wish = Wish::of(j);
+        let folds = Folds::new(j.at("folds").ok_or("a voice needs folds")?, seed);
+        let ct = folds.ct_for(wish.pitch, wish.body);
+        let rest_gap = j.f_or("rest_gap", 0.0025);
+        let mut v = Voice {
+            over, dt, d: s.d.iter().map(|&d| Slow::at(d)).collect(), len: Slow::at(s.len), lung: Slow::default(), gap: Slow::at(rest_gap), ct: Slow::at(ct), ta: Slow::at(wish.body), palate: Slow::default(), effort: Slow::at(1.0),
+            into: vec![(0, 0.0, 0.0); sides.len()], shapes, airway, tract, sides, lips: Mouth::default(), folds, dec: Decimator::new(over, 3), rest_gap, port: j.f_or("nose.port", 1.0e-4),
+            lung_r: j.f_or("airways.resistance", 5e4), air: j.f_or("airways.air", 0.0045), full: j.f_or("airways.air", 0.0045), rested: 0.0, gasp: false, press: 0.0, pitch: 0.0, learnt: j.f_or("learnt", 0.0), usual: wish.pitch, at_first: j.f_or("learnt", 0.0), period: 0.0, crossed: false, odd: 0, heard: 0.0, mean: 0.0, top: 0.0, rng: Rng::new(seed ^ 77), shake: Default::default(),
+            noise: std::array::from_fn(|i| Turb::new(seed * 10 + i as u64)), hiss: j.f_or("noise.glottis", 0.1), rub: j.f_or("noise.mouth", 0.05), kicks: Default::default(), skin: j.f_or("skin", 0.3),
+            last: [0.0; 3], shelf: [0.0; 3], ticks: 0, time: 0.0, flow: 0.0, film: vec![], filming: 0, wish,
+        };
+        v.muscles();
+        Ok(v)
+    }
+    pub fn vowels(&self) -> Vec<&str> { self.shapes.iter().map(|s| s.name.as_str()).collect() }
+
+    /// Every `TICK` steps: where the muscles have got to.
+    fn muscles(&mut self) {
+        let over = self.dt * TICK as f64;
+        // who has run out of air stops for a breath
+        if self.wish.breathe && self.air < 2.5e-4 { self.gasp = true; }
+        if self.air > 0.7 * self.full { self.gasp = false; }
+        let w = &self.wish;
+        let on = w.on && !self.gasp;
+        // unrest: every muscle is many small twitches, and the heart beats on the lungs
+        for (s, f) in self.shake.iter_mut().zip([5.0, 2.5, 9.0]) {
+            let tau = 1.0 / (TAU * f);
+            // variance of white noise after both stages is k / 4 for small k
+            let k = over / tau;
+            s.go(self.rng.white() * 2.0 / k.sqrt(), tau, over);
+        }
+        let [a, b, c] = self.shake.map(|s| s.x * w.unrest);
+        let beat = w.unrest * 0.006 * (TAU * 1.15 * self.time).sin();
+        // a tight string needs more breath
+        let high = (w.pitch / self.usual).max(1.0);
+        self.rested = if on { 0.0 } else { self.rested + over };
+        let fetch = w.breathe && self.rested > 0.25 && self.air < self.full;
+        // empty lungs give no pressure
+        let left = (self.air / 2e-4).clamp(0.0, 1.0);
+        self.press = high * self.effort.x * self.lung.go(if on { w.push * left } else if fetch { -120.0 } else { 0.0 }, if on { 0.03 } else if fetch { 0.08 } else { 0.035 }, over) * (1.0 + 0.012 * b + beat);
+        let ta = self.ta.go(w.body, 0.04, over);
+        let vib = 1.0 + w.vibrato * (TAU * 5.4 * self.time).sin();
+        let goal = w.pitch * vib * (1.0 + 0.0055 * a + 0.004 * c);
+        // what the ear has taught: the string is not all there is to the pitch
+        // (nobody corrects a pitch before a tenth of a second)
+        if self.pitch > 0.0 && on && self.heard > 0.1 { self.learnt = (self.learnt + over / 0.18 * (goal / self.pitch).ln()).clamp(-0.8, 0.8); }
+        else if self.pitch == 0.0 { self.learnt += over / 0.3 * (self.at_first - self.learnt); }
+        let ct = self.ct.go(self.folds.ct_for(goal * self.learnt.exp(), ta), 0.012, over);
+        let gap = self.gap.go(if on || self.rested < 0.06 { w.gap } else { self.rest_gap }, if on { 0.02 } else { 0.09 }, over);
+        self.folds.set(&Larynx { ct, ta, gap: gap + 1e-5 * c }, TICK);
+        // throat and mouth
+        let all: f64 = w.shape.iter().filter(|s| self.shapes.iter().any(|x| x.name == s.0)).map(|s| s.1).sum();
+        if all > 0.0 {
+            let on: Vec<(&Shape, f64)> = w.shape.iter().filter_map(|s| self.shapes.iter().find(|x| x.name == s.0).map(|x| (x, s.1 / all))).collect();
+            let mut moved = 0.0f64;
+            for (i, d) in self.d.iter_mut().enumerate() {
+                let goal: f64 = on.iter().map(|(s, w)| s.d[i] * w).sum();
+                let was = d.x;
+                moved = moved.max((d.go(goal, 0.04, over) - was).abs());
+            }
+            let goal: f64 = on.iter().map(|(s, w)| s.len * w).sum();
+            self.len.go(goal, 0.05, over);
+            self.effort.go(on.iter().map(|(s, w)| s.push * w).sum(), 0.025, over);
+            if moved <= 1e-7 { self.tract.settle(over); } else { let d = &self.d; self.tract.shape(self.len.x, |x| { let s = (x * d.len() as f64 - 0.5).clamp(0.0, d.len() as f64 - 1.0); let i = (s as usize).min(d.len() - 2); PI / 4.0 * (1e-3 * (d[i].x + (d[i + 1].x - d[i].x) * (s - i as f64))).powi(2) }, over); }
+        }
+        let open = self.palate.go(w.nose, 0.04, over);
+        let last = self.sides.len() - 1;
+        for (k, (s, i)) in self.sides.iter_mut().zip(&mut self.into).enumerate() {
+            (i.0, i.1) = self.tract.between(s.at);
+            s.door(if k == last { (self.port * open).max(1e-9) } else { 1.0 }, self.tract.a[i.0].min(self.tract.a[i.0 + 1]));
+        }
+        // turbulence: the jet out of the folds, met by the false folds and the lid of the larynx; and the narrowest place of the mouth
+        let h = self.folds.area / self.folds.len;
+        let v = self.folds.jet.abs();
+        let f = (0.2 * v / h.max(2e-4)).clamp(500.0, 9000.0);
+        for (k, at) in [0.002, 0.010, 0.022].into_iter().enumerate() { self.kicks[k] = (self.tract.cell(at) + 1, [0.4, 1.0, 0.6][k], f * [1.0, 0.6, 0.35][k]); }
+        let n = self.tract.n;
+        let least = (n / 4..n).min_by(|&a, &b| self.tract.a[a].total_cmp(&self.tract.a[b])).unwrap_or(n - 1);
+        let v = self.tract.q[least].abs() / self.tract.a[least];
+        let d = (4.0 * self.tract.a[least] / PI).sqrt();
+        self.kicks[3] = ((least + 2).min(n - 1), 0.0, (0.2 * v / d).clamp(300.0, 9000.0));
+    }
+
+    /// One step of all; gives the pressures (Pa) 1 m away: from mouth, nose and skin.
+    #[inline]
+    fn step(&mut self) -> [f64; 3] {
+        let dt = self.dt;
+        if self.ticks % TICK == 0 { self.muscles(); }
+        self.ticks = self.ticks.wrapping_add(1);
+        self.time += dt;
+        self.airway.press(&[]);
+        self.tract.press(&self.into);
+        for (s, i) in self.sides.iter_mut().zip(&mut self.into) {
+            s.step(self.tract.p[i.0] * (1.0 - i.1) + self.tract.p[i.0 + 1] * i.1, dt);
+            i.2 = s.tube.q[0];
+        }
+        let (na, nt) = (self.airway.n, self.tract.n);
+        self.folds.step(self.airway.p[na - 1], self.tract.p[0], self.tract.a[0], dt);
+        self.airway.push();
+        self.tract.push();
+        // the lungs give way with a resistance of their own
+        let k = dt * self.airway.a[0] / (RHO * 0.5 * self.airway.dx);
+        self.airway.q[0] = (self.airway.q[0] + k * (self.press - self.airway.p[0])) / (1.0 + k * self.lung_r);
+        self.air -= self.airway.q[0] * dt;
+        let u = self.folds.flow;
+        self.airway.q[na] = u + self.folds.pump[0];
+        self.tract.q[0] = u - self.folds.pump[1];
+        self.tract.q[nt] = self.lips.flow(self.tract.q[nt], self.tract.p[nt - 1], self.tract.a[nt - 1], 0.5 * self.tract.dx, dt);
+        // hissing: force of the jet on what it meets, once it is turbulent
+        let (v, a) = (self.folds.jet, self.folds.area);
+        let re = v.abs() * (a / self.folds.len) * RHO / MU;
+        let wild = ((re - 700.0) / 900.0).clamp(0.0, 1.0);
+        if wild > 0.0 {
+            let dp = self.hiss * wild * RHO * v * v * (a / self.tract.a[0]).min(1.0);
+            for k in 0..3 { let (i, g, f) = self.kicks[k]; let x = self.noise[k].get(f, dt); self.tract.kick(i, g * dp * x); }
+        }
+        let (i, _, f) = self.kicks[3];
+        let (v, d) = (self.tract.q[i - 1] / self.tract.a[i - 1], (4.0 * self.tract.a[i - 1] / PI).sqrt());
+        let wild = ((v.abs() * d * RHO / MU - 1500.0) / 1500.0).clamp(0.0, 1.0);
+        if wild > 0.0 { let x = self.noise[3].get(f, dt); self.tract.kick(i, self.rub * wild * RHO * v * v * x); }
+        // the ear follows the pulses
+        self.flow = u;
+        self.hear(a);
+        if self.filming > 0 && self.ticks % (self.over as u32 * self.filming) == 0 { self.shoot(); }
+        // out: what the flow does per time, thrown forward by the head above about 600 Hz
+        let nose = &self.sides[self.sides.len() - 1].tube;
+        let q = [self.tract.q[nt], nose.q[nose.n], self.skin * (self.tract.skin() + 0.5 * self.airway.skin())];
+        let mut out = [0.0; 3];
+        for k in 0..3 {
+            let x = RHO / (4.0 * PI * NEAR) * (q[k] - self.last[k]) / dt;
+            self.last[k] = q[k];
+            self.shelf[k] += TAU * 620.0 * dt * (x - self.shelf[k]);
+            out[k] = if k < 2 { 2.0 * x - self.shelf[k] } else { x };
+        }
+        out
+    }
+    /// Pitch from the moments the glottis opens past its middle.
+    #[inline]
+    fn hear(&mut self, a: f64) {
+        let dt = self.dt;
+        self.mean += dt / 0.02 * (a - self.mean);
+        self.top += dt / 0.03 * ((a - self.mean).abs() - self.top);
+        self.period += dt;
+        if self.crossed { if a < self.mean - 0.3 * self.top { self.crossed = false; } }
+        else if a > self.mean + 0.3 * self.top && self.top > 2e-7 && self.period > 0.0012 {
+            let f = 1.0 / self.period;
+            // one swing left out or doubled is no new pitch, three are
+            // the silence before the first swing is none either
+            if self.period > 0.025 { self.pitch = 0.0; self.heard = 0.0; }
+            else {
+            let near = self.pitch > 0.0 && (f / self.pitch).ln().abs() < 0.5;
+            self.odd = if near { 0 } else { self.odd + 1 };
+            if near { self.pitch += 0.3 * (f - self.pitch) } else if self.pitch == 0.0 || self.odd > 2 { self.pitch = f; self.odd = 0; }
+            }
+            self.period = 0.0;
+            self.crossed = true;
+        }
+        self.heard = if self.period > 0.03 { self.pitch = 0.0; 0.0 } else { self.heard + dt };
+    }
+    /// One picture for the page: 40 pressures of the airways (lungs first), all of the tract, 12 of the nose, the edges of the folds,
+    /// then flow through the folds, their area, flow out of lips and nostrils (ml/s, mm2).
+    fn shoot(&mut self) {
+        let f = &mut self.film;
+        let n = self.airway.n;
+        f.extend((0..40).map(|i| self.airway.p[(i * n + n / 2) / 40] as f32));
+        f.extend(self.tract.p[..self.tract.n].iter().map(|&p| p as f32));
+        let t = &self.sides[self.sides.len() - 1].tube;
+        f.extend((0..12).map(|i| t.p[(i * t.n + t.n / 2) / 12] as f32));
+        self.folds.show(f);
+        f.extend([self.flow, self.folds.area, self.tract.q[self.tract.n], t.q[t.n]].map(|x| (x * 1e6) as f32));
+    }
+    pub fn picture(&self) -> usize { 40 + self.tract.n + 12 + 4 * self.folds.slices() + 4 }
+
+    /// `n` samples at 48 kHz from mouth, nose and skin (Pa at 1 m).
+    pub fn block(&mut self, n: usize) -> [Vec<f32>; 3] {
+        let mut out: [Vec<f32>; 3] = std::array::from_fn(|_| Vec::with_capacity(n));
+        let mut o = [0.0f32; 3];
+        while out[0].len() < n {
+            let x = self.step();
+            if self.dec.push(&x, &mut o) { for k in 0..3 { out[k].push(o[k]); } }
+        }
+        out
+    }
+    /// Throat and mouth take this shape at once and are silent (for tuning and checks).
+    pub fn hold(&mut self, len: f64, d: &[f64]) {
+        self.tract.shape(len, |x| PI / 4.0 * (along(d, x) * 1e-3).powi(2), 0.0);
+        self.tract.still();
+        self.lips = Mouth::default();
+        let last = self.sides.len() - 1;
+        for (k, (s, i)) in self.sides.iter_mut().zip(&mut self.into).enumerate() {
+            s.tube.still();
+            let (c, w) = self.tract.between(s.at);
+            *i = (c, w, 0.0);
+            s.door(if k == last { 1e-9 } else { 1.0 }, self.tract.a[c].min(self.tract.a[c + 1]));
+        }
+    }
+    /// A sharp puff at the glottis with the folds shut and stiff: what throat and mouth make of it at the lips (flow), 192 / `over` kHz... for tuning and checks.
+    pub fn answer_of_tract(&mut self, n: usize) -> Vec<f64> {
+        let nt = self.tract.n;
+        (0..n).map(|k| {
+            self.tract.press(&self.into);
+            for (s, i) in self.sides.iter_mut().zip(&mut self.into) { s.step(self.tract.p[i.0] * (1.0 - i.1) + self.tract.p[i.0 + 1] * i.1, self.dt); i.2 = s.tube.q[0]; }
+            self.tract.push();
+            self.tract.q[0] = if k == 0 { 1e-3 } else { 0.0 };
+            self.tract.q[nt] = self.lips.flow(self.tract.q[nt], self.tract.p[nt - 1], self.tract.a[nt - 1], 0.5 * self.tract.dx, self.dt);
+            self.tract.q[nt]
+        }).collect()
+    }
+    pub fn rate(&self) -> f64 { 1.0 / self.dt }
+}
+
+/// Resonances (Hz, width Hz) of an impulse response, from the peaks of its spectrum.
+pub fn peaks(h: &[f64], rate: f64, most: f64) -> Vec<(f64, f64)> {
+    let n = (h.len() * 4).next_power_of_two();
+    // sound is the change of the flow; the end fades out
+    let mut re: Vec<f64> = (0..h.len()).map(|i| (h[i] - if i > 0 { h[i - 1] } else { 0.0 }) * (0.5 + 0.5 * (PI * i as f64 / h.len() as f64).cos())).collect();
+    re.resize(n, 0.0);
+    let mut im = vec![0.0; n];
+    crate::dsp::fft(&mut re, &mut im);
+    let m: Vec<f64> = (0..(most / rate * n as f64) as usize).map(|k| re[k] * re[k] + im[k] * im[k]).collect();
+    let df = rate / n as f64;
+    let mut v = vec![];
+    for k in 2..m.len() - 1 {
+        if m[k] > m[k - 1] && m[k] >= m[k + 1] {
+            let (a, b, c) = (m[k - 1].ln(), m[k].ln(), m[k + 1].ln());
+            let f = (k as f64 + 0.5 * (a - c) / (a - 2.0 * b + c)) * df;
+            let side = |d: isize| { let mut i = k as isize; while i > 0 && (i as usize) < m.len() - 1 && m[i as usize] > 0.5 * m[k] { i += d; } (i - k as isize).unsigned_abs() as f64 * df };
+            v.push((f, side(1) + side(-1)));
+        }
+    }
+    v
+}
+
+/// "A O U E I": every word is one breath, letters inside a word glide into each other. `each`: seconds per vowel.
+pub fn say(j: &Json, text: &str, set: &Json, each: f64, over: usize, seed: u64) -> Result<[Vec<f32>; 3], String> {
+    let mut v = Voice::new(j, over, seed)?;
+    v.wish.take(set);
+    let mut out: [Vec<f32>; 3] = Default::default();
+    let mut add = |v: &mut Voice, s: f64| for (o, x) in out.iter_mut().zip(v.block((s * FS) as usize)) { o.extend(x); };
+    let known: Vec<String> = v.vowels().iter().map(|s| s.to_string()).collect();
+    let pitch = v.wish.pitch;
+    for (i, w) in text.split_whitespace().enumerate() {
+        let letters: Vec<String> = w.chars().map(|c| c.to_string()).collect();
+        if let Some(c) = letters.iter().find(|c| !known.contains(c)) { return Err(format!("no vowel {c}; there are {}", known.join(" "))); }
+        // the mouth is there before the voice
+        v.wish.shape = vec![(letters[0].clone(), 1.0)];
+        add(&mut v, if i == 0 { 0.15 } else { 0.2 });
+        v.wish.on = true;
+        for (k, c) in letters.iter().enumerate() {
+            v.wish.shape = vec![(c.clone(), 1.0)];
+            v.wish.pitch = pitch * 1.03;
+            add(&mut v, each * 0.4);
+            v.wish.pitch = pitch;
+            add(&mut v, each * 0.4);
+            if k + 1 == letters.len() { v.wish.pitch = pitch * 0.93; }
+            add(&mut v, each * 0.2);
+        }
+        v.wish.on = false;
+        add(&mut v, 0.16);
+    }
+    add(&mut v, 0.2);
+    Ok(out)
+}
+
+/// Voices that are speaking now, by number.
+static LIVE: Mutex<(u64, BTreeMap<u64, Voice>)> = Mutex::new((0, BTreeMap::new()));
+
+/// Question: {"voice": data, "over"} starts one; {"id", "wish": {..}, "n": samples, "film": k} goes on with it, with a picture every k samples. Answer: length of
+/// a JSON head (u32), the head, then f32: n samples from mouth, nose, skin (Pa at 1 m), then the pictures. {"echo": environment, "far": m}: only the answer of a place to a voice, 48 kHz.
+pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
+    if let Some(e) = q.at("echo") {
+        let x = crate::places::echo(e, q.f_or("far", 1.0))?;
+        let mut b = 0u32.to_le_bytes().to_vec();
+        for s in x { b.extend(s.to_le_bytes()); }
+        return Ok(b);
+    }
+    let mut all = LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    let id = if let Some(j) = q.at("voice") {
+        let v = Voice::new(j, q.f_or("over", 4.0) as usize, q.f_or("seed", 1.0) as u64)?;
+        all.0 += 1;
+        let id = all.0;
+        all.1.insert(id, v);
+        while all.1.len() > 4 { all.1.pop_first(); }
+        id
+    } else { q.f_or("id", 0.0) as u64 };
+    let v = all.1.get_mut(&id).ok_or("this voice has gone")?;
+    if let Some(w) = q.at("wish") { v.wish.take(w); }
+    let n = q.f_or("n", 0.0).clamp(0.0, 48e3) as usize;
+    v.filming = q.f_or("film", 0.0).clamp(0.0, 4800.0) as u32;
+    v.film.clear();
+    let x = v.block(n);
+    if x[0].iter().any(|s| !s.is_finite()) { all.1.remove(&id); return Err("this voice has broken; choose milder values".into()); }
+    let nums = |x: &[f64]| Json::Arr(x.iter().map(|&v| Json::Num(v)).collect());
+    let area: Vec<f64> = v.tract.a.iter().map(|a| (a * 1e8).round() / 1e4).collect();
+    let head = Json::obj(vec![
+        ("id", (id as f64).into()), ("n", (n as f64).into()), ("pitch", v.pitch.into()), ("push", v.press.into()), ("air", (v.air * 1e3).into()), ("flow", (v.flow * 1e6).into()), ("dx", v.tract.dx.into()), ("area", nums(&area)),
+        ("picture", (v.picture() as f64).into()), ("slices", (v.folds.slices() as f64).into()), ("folds", v.folds.len.into()), ("nose", v.palate.x.into()), ("gap", (v.gap.x * 1e3).into()), ("length", (v.tract.dx * v.tract.n as f64).into()), ("on", Json::Bool(v.wish.on && !v.gasp)),
+    ]).text();
+    let mut b = (head.len() as u32).to_le_bytes().to_vec();
+    b.extend(head.as_bytes());
+    while b.len() % 4 != 0 { b.push(b' '); }
+    for s in x.iter().flatten().chain(&v.film) { b.extend(s.to_le_bytes()); }
+    Ok(b)
+}

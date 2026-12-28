@@ -68,6 +68,14 @@ pub extern "C" fn place(n: usize) -> usize {
     let b = match r { Ok(b) => [vec![1, 0, 0, 0], b].concat(), Err(e) => [vec![0, 0, 0, 0], e.into_bytes()].concat() };
     answer(a, b)
 }
+/// A question for `voice::answer`, answered like `place`.
+#[no_mangle]
+pub extern "C" fn voice(n: usize) -> usize {
+    let a = all();
+    let r = text(a, n).ok_or_else(|| "question expected".to_string()).and_then(|j| crate::voice::answer(&j));
+    let b = match r { Ok(b) => [vec![1, 0, 0, 0], b].concat(), Err(e) => [vec![0, 0, 0, 0], e.into_bytes()].concat() };
+    answer(a, b)
+}
 /// Buffer: {"engine": .., "pos": [x, y, z], "ground": g, "place": ".."}; 0 = failed.
 #[no_mangle]
 pub extern "C" fn responses(n: usize) -> usize {

@@ -168,6 +168,25 @@ fn spectrum(x: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
     (a, b)
 }
 
+/// What a place makes of a voice: response at 48 kHz from the mouth to an ear `far` metres before it, the way of 1 m through open
+/// air = 1. Starts with the direct sound.
+pub fn echo(env: &Json, far: f64) -> Result<Vec<f32>, String> {
+    let p = Place::new(env)?;
+    let far = far.clamp(0.15, 30.0);
+    // somewhere off the middle of a closed place, speaking along its longer way
+    let mid = |i: usize, d: f64, s: f64| match (p.a[i], p.b[i]) { (Some(a), Some(b)) => a + s * (b - a), _ => d };
+    let mouth = [mid(0, 0.0, 0.42), p.b[1].map_or(1.6, |b| 1.6f64.min(b - 0.1)).max(p.a[1].map_or(0.0, |a| a + 0.1)), mid(2, 0.0, 0.35)];
+    let mut ear = [mouth[0], mouth[1], mouth[2] + far];
+    if let Some(b) = p.b[2] { ear[2] = ear[2].min(b - 0.05); }
+    let far = dist(mouth, ear).max(0.1);
+    let secs = env.f_or("secs", 1.0).clamp(0.1, 3.0);
+    let n = (secs * FS) as usize;
+    let (hits, _) = from_point(&p, mouth, ear, false, secs, 90.0, &mut vec![]);
+    let x = render(&hits, 1, n, Some(&spectrum(&[1.0], n)), None);
+    let skip = (((far / C) * FS) as usize).saturating_sub(24);
+    Ok(x[skip..].iter().map(|&v| v as f32).collect())
+}
+
 /// Ways from a point to the ear. `grounded`: the ground is already in the source's own sound.
 /// Directions count from +z, where a gun points.
 fn from_point(p: &Place, src: V, ear: V, grounded: bool, secs: f64, reach: f64, marks: &mut Vec<Mark>) -> (Vec<Hit>, Vec<(V, f64, usize)>) {

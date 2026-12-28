@@ -1,7 +1,7 @@
 use engine_sim::json::Json;
 use engine_sim::listen::{mix, stems, Listener, Place, Stem, FAR};
 use engine_sim::sim::{run, Grid, Take};
-use engine_sim::{dsp, files, loops, server, shots};
+use engine_sim::{dsp, files, loops, server, shots, voice};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,6 +14,8 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   shots <recipe.json> [--out dir]    gunshots for games, as the recipe lists them -> out/shots/ (keys: docs/model.md 'Shots for games')
   shots --gun m16 --place street     one shot; also with a recipe, then for all its files: --from x,y,z --ear x,y,z (from the muzzle)
                                      --secs s --level dB --file name --set gun.barrel=0.4 --set place.secs=2
+  voice 'A O U E I'                   a human voice; letters in one word glide: AOUEI -> out/voice.wav
+                                     --voice man|woman|file --out file.wav --each s --set pitch=140 (push, gap, body, nose, vibrato, unrest)
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
   export                             writes the built-in engines, scenarios, environments and guns as files to change
   measure <file.wav> ...             third-octave levels of recordings
@@ -49,7 +51,7 @@ fn cli() -> Result<(), String> {
     let named = scene.as_ref().and_then(|s| s.at("engine")).and_then(|v| v.str()).map(String::from);
     let mut eng = files::load("engines", &opt("--engine").or(named).unwrap_or("fastback".into()))?;
     for (i, x) in a.iter().enumerate() {
-        if x == "--set" && a[0] != "shots" {
+        if x == "--set" && a[0] != "shots" && a[0] != "voice" {
             let (k, v) = a.get(i + 1).and_then(|s| s.split_once('=')).ok_or("--set needs path=value")?;
             if eng.at(k).is_none() {
                 eprintln!("note: `{k}` is not in the engine file");
@@ -133,11 +135,27 @@ fn cli() -> Result<(), String> {
             let f = failed.into_inner().unwrap();
             if f.is_empty() { Ok(()) } else { Err(f.join("; ")) }
         }
+        Some("voice") => {
+            let j = files::load("voices", &opt("--voice").unwrap_or("man".into()))?;
+            let text = a.get(1).filter(|t| !t.starts_with("--")).ok_or("which vowels? e.g. voice \"A O U E I\"")?;
+            let mut set = Json::obj(vec![]);
+            for (i, _) in a.iter().enumerate().filter(|x| x.1 == "--set") {
+                let (k, v) = a.get(i + 1).and_then(|s| s.split_once('=')).ok_or("--set needs name=value")?;
+                set.set(k, Json::parse(v)?)?;
+            }
+            let each = opt("--each").map_or(Ok(0.9), |s| s.parse::<f64>()).map_err(|_| "--each: seconds")?.clamp(0.1, 20.0);
+            let x = voice::say(&j, text, &set, each, g.over, seed)?;
+            let m: Vec<f32> = (0..x[0].len()).map(|i| x[0][i] + x[1][i] + x[2][i]).collect();
+            let out = opt("--out").unwrap_or("out/voice.wav".into());
+            dsp::write_wav(Path::new(&out), &[&m], 48_000, 0.89 / dsp::peak(&m).max(1e-9)).map_err(|e| e.to_string())?;
+            println!("{out}: {:.1} s, {:.0} dB at 1 m, peak {:.2} Pa", m.len() as f64 / 48e3, db(dsp::rms(&m)), dsp::peak(&m));
+            Ok(())
+        }
         None => server::serve(None, true),
         Some("serve") => server::serve(a.get(1).and_then(|p| p.parse().ok()), false),
         Some("site") => site(Path::new(a.get(1).ok_or("which folder?")?), Path::new(a.get(2).ok_or("which .wasm file?")?)),
         Some("export") => {
-            for kind in ["engines", "scenarios", "environments", "guns"] {
+            for kind in ["engines", "scenarios", "environments", "guns", "voices"] {
                 std::fs::create_dir_all(kind).map_err(|e| e.to_string())?;
                 for (n, t) in files::built_in(kind) {
                     let p = Path::new(kind).join(format!("{n}.json"));
@@ -234,13 +252,13 @@ fn site(dir: &Path, wasm: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&web).map_err(|e| e.to_string())?;
     for (n, t) in files::PAGES {
         match *n {
-            "index.html" | "places.html" => w(dir.join(n), t.replace("<html lang=\"en\">", "<html lang=\"en\" data-browser>").as_bytes())?,
+            "index.html" | "places.html" | "voice.html" => w(dir.join(n), t.replace("<html lang=\"en\">", "<html lang=\"en\" data-browser>").as_bytes())?,
             "runs.html" => {}
             _ => w(web.join(n), t.as_bytes())?,
         }
     }
     w(web.join("engine-worker.js"), files::WORKER.as_bytes())?;
-    for kind in ["engines", "environments", "guns"] {
+    for kind in ["engines", "environments", "guns", "voices"] {
         w(web.join(format!("{kind}.json")), Json::Arr(files::all(kind).into_iter().map(|(n, j)| Json::obj(vec![("name", n.as_str().into()), ("data", j)])).collect()).text().as_bytes())?;
     }
     w(web.join("engine_sim.wasm"), &std::fs::read(wasm).map_err(|e| format!("{}: {e}", wasm.display()))?)?;

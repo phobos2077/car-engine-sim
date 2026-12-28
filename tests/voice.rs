@@ -1,0 +1,182 @@
+//! The voice against theory and against what is measured on people. Run: cargo test --release --test voice
+use engine_sim::dsp;
+use engine_sim::json::Json;
+use engine_sim::tract::{Mouth, Tube, Wall, C, MU, RHO};
+use engine_sim::voice::{peaks, Voice};
+use std::f64::consts::PI;
+
+const HARD: Wall = Wall { m: 1e9, b: 0.0, k: 0.0 };
+const SOFT: Wall = Wall { m: 15.4, b: 3500.0, k: 380000.0 };
+const DT: f64 = 1.0 / 192e3;
+fn data(name: &str) -> Json { Json::parse(&std::fs::read_to_string(format!("{}/voices/{name}.json", env!("CARGO_MANIFEST_DIR"))).unwrap()).unwrap() }
+fn within(a: f64, b: f64, part: f64, what: &str) { assert!((a / b - 1.0).abs() < part, "{what}: {a:.4} against {b:.4}"); }
+/// Flow out of the open end of an even tube after a puff at the closed one.
+fn open_tube(len: f64, area: f64, wall: Wall, loss: f64, n: usize) -> Vec<f64> {
+    let mut t = Tube::new(len, DT, wall, loss);
+    t.shape(len, |_| area, 0.0);
+    let mut m = Mouth::default();
+    (0..n).map(|k| {
+        t.press(&[]);
+        t.push();
+        t.q[0] = if k == 0 { 1e-3 } else { 0.0 };
+        let n = t.n;
+        t.q[n] = m.flow(t.q[n], t.p[n - 1], area, 0.5 * t.dx, DT);
+        t.q[n]
+    }).collect()
+}
+/// Pressure in an even tube closed at both ends that starts squeezed evenly.
+fn closed(len: f64, area: f64, wall: Wall, loss: f64, first: impl Fn(f64) -> f64, n: usize) -> Vec<f64> {
+    let mut t = Tube::new(len, DT, wall, loss);
+    t.shape(len, |_| area, 0.0);
+    for i in 0..t.n { t.p[i] = first((i as f64 + 0.5) / t.n as f64); }
+    (0..n).map(|_| { t.press(&[]); t.push(); t.p[0] }).collect()
+}
+struct Take { sound: Vec<f32>, flow: Vec<f64>, area: Vec<f64>, pitch: f64, v: Voice }
+fn sing(j: &Json, orders: &str, secs: f64, over: usize) -> Take {
+    let mut v = Voice::new(j, over, 5).unwrap();
+    v.wish.on = true;
+    v.wish.shape = vec![("A".into(), 1.0)];
+    v.wish.take(&Json::parse(orders).unwrap());
+    v.block(28_800);
+    let (mut sound, mut flow, mut area) = (vec![], vec![], vec![]);
+    for _ in 0..(secs * 48e3) as usize {
+        let x = v.block(1);
+        sound.push(x[0][0] + x[1][0] + x[2][0]);
+        flow.push(v.flow);
+        area.push(v.folds.area);
+    }
+    // pitch: the middle of what the voice hears of itself
+    let mut p: Vec<f64> = (0..15).map(|_| { v.block(960); v.pitch }).collect();
+    p.sort_by(f64::total_cmp);
+    Take { sound, flow, area, pitch: p[7], v }
+}
+fn db(x: &[f32]) -> f64 { 20.0 * (dsp::rms(x) / 2e-5).log10() }
+
+#[test]
+fn even_tube_sounds_where_theory_says() {
+    let (l, a) = (0.17, 3e-4);
+    let h = open_tube(l, a, HARD, 0.3, 32768);
+    let p = peaks(&h, 1.0 / DT, 4000.0);
+    // quarter waves of the tube with the air that moves along before a baffled opening
+    let whole = l + 8.0 / (3.0 * PI) * (a / PI).sqrt();
+    for (k, p) in p.iter().take(3).enumerate() { within(p.0, (2 * k + 1) as f64 * C / (4.0 * whole), 0.012, &format!("resonance {}", k + 1)); }
+}
+#[test]
+fn walls_and_air_layer_damp_as_kirchhoff_says() {
+    // first standing wave of a closed tube: how fast it dies
+    let (l, a) = (0.35, 2e-4);
+    for (k, loss) in [(1.0, 1.0), (4.0, 1.0)] {
+        let x = closed(l, a, HARD, loss, |x| (k * PI * x).cos(), 19200);
+        let f = k * C / (2.0 * l);
+        let top = |a: usize| x[a..a + (2.0 / f / DT) as usize].iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        let rate = (top(0) / top(9600)).ln() / (9600.0 * DT);
+        let r = (a / PI).sqrt();
+        let theory = 0.5 * (2.0 / r) * (2.0 * PI * f * MU / RHO / 2.0).sqrt() * (1.0 + 0.4 / 0.84);
+        within(rate, theory, 0.22, &format!("damping at {f:.0} Hz"));
+    }
+}
+/// A shut mouth and glottis: the air is a spring, the walls are the weight. Measured on men at 210 Hz (Hanna et al. 2016).
+#[test]
+fn shut_throat_swings_on_its_soft_walls() {
+    let x = closed(0.17, 3.2e-4, SOFT, 5.0, |_| 100.0, 38400);
+    let p = peaks(&x, 1.0 / DT, 600.0);
+    let best = p.iter().filter(|p| p.0 > 100.0).max_by(|a, b| b.1.total_cmp(&a.1)).expect("a resonance");
+    let round = (4.0 * PI * 3.2e-4f64).sqrt();
+    let theory = (RHO * C * C * round / 3.2e-4 / SOFT.m).sqrt() / (2.0 * PI);
+    within(best.0, theory, 0.08, "resonance of the walls");
+    assert!((150.0..270.0).contains(&best.0), "{best:?}");
+}
+#[test]
+fn vowels_have_their_resonances() {
+    for who in ["man", "woman"] {
+        let j = data(who);
+        let mut v = Voice::new(&j, 4, 1).unwrap();
+        for n in ["A", "O", "U", "E", "I"] {
+            v.hold(j.f(&format!("vowels.{n}.length")), &j.nums(&format!("vowels.{n}.d")));
+            let p: Vec<f64> = peaks(&v.answer_of_tract(6000), v.rate(), 6000.0).into_iter().filter(|p| p.0 > 180.0 && p.1 < 900.0).map(|p| p.0).collect();
+            for (k, w) in j.nums(&format!("wanted.{n}")).iter().take(3).enumerate() { within(p[k], *w, 0.03, &format!("{who} {n} formant {}", k + 1)); }
+        }
+    }
+}
+/// The folds start by themselves, keep the pitch, close in every swing, and let through as much as people do.
+#[test]
+fn folds_swing_by_themselves() {
+    for (who, pitch, mean, top, loud) in [("man", 110.0, 90.0..280.0, 200.0..550.0, 56.0..76.0), ("woman", 205.0, 60.0..230.0, 110.0..380.0, 52.0..72.0)] {
+        let t = sing(&data(who), "{}", 0.5, 4);
+        within(t.pitch, pitch, 0.05, &format!("{who}: pitch"));
+        let m = 1e6 * t.flow.iter().sum::<f64>() / t.flow.len() as f64;
+        let most = 1e6 * t.flow.iter().fold(0.0f64, |a, &b| a.max(b));
+        assert!(mean.contains(&m) && top.contains(&most), "{who}: flow {m:.0}, at most {most:.0} ml/s");
+        let (hi, lo) = t.area.iter().fold((0.0f64, 1.0f64), |a, &b| (a.0.max(b), a.1.min(b)));
+        assert!(lo < 0.35 * hi, "{who}: the folds do not close, {:.1} to {:.1} mm2", lo * 1e6, hi * 1e6);
+        // the flow is cut off faster than it grows: that makes the voice bright
+        let step = |s: f64| t.flow.windows(2).map(|w| s * (w[1] - w[0])).fold(0.0f64, f64::max);
+        assert!(step(-1.0) > 1.3 * step(1.0), "{who}: no sharp cut-off");
+        assert!(loud.contains(&db(&t.sound)), "{who}: {:.1} dB at 1 m", db(&t.sound));
+    }
+}
+#[test]
+fn too_little_breath_gives_no_voice_and_more_is_louder() {
+    let j = data("man");
+    let x: Vec<f64> = [120.0, 450.0, 1000.0].iter().map(|p| db(&sing(&j, &format!("{{\"push\":{p}}}"), 0.3, 4).sound)).collect();
+    assert!(x[0] < x[1] - 20.0, "{x:?}");
+    assert!(x[2] > x[1] + 3.0, "{x:?}");
+}
+#[test]
+fn pitch_follows_the_muscles() {
+    for (who, list) in [("man", [90.0, 140.0, 210.0]), ("woman", [165.0, 260.0, 380.0])] {
+        for p in list { within(sing(&data(who), &format!("{{\"pitch\":{p}}}"), 0.6, 4).pitch, p, 0.06, &format!("{who} at {p} Hz")); }
+    }
+}
+/// What leaves the lungs leaves the body.
+#[test]
+fn air_is_neither_made_nor_lost() {
+    let mut v = Voice::new(&data("man"), 4, 5).unwrap();
+    v.wish.on = true;
+    v.wish.shape = vec![("A".into(), 1.0)];
+    v.wish.nose = 0.4;
+    v.block(38_400);
+    let (first, mut out) = (v.air, 0.0);
+    for _ in 0..48_000 {
+        v.block(1);
+        let nose = &v.sides[v.sides.len() - 1].tube;
+        out += (v.tract.q[v.tract.n] + nose.q[nose.n]) / 48e3;
+    }
+    // the walls of the airways give a little with every change of pressure
+    within(out, first - v.air, 0.05, "air out of mouth and nose against air out of the lungs");
+}
+#[test]
+fn light_grid_sounds_like_the_fine_one() {
+    let j = data("man");
+    let (a, b) = (sing(&j, "{\"unrest\":0}", 0.7, 4), sing(&j, "{\"unrest\":0}", 0.7, 2));
+    assert!((db(&a.sound) - db(&b.sound)).abs() < 2.5, "{:.1} {:.1}", db(&a.sound), db(&b.sound));
+}
+/// Wild orders bend the voice but do not break it, and it fetches its breath by itself.
+#[test]
+fn stands_wild_orders() {
+    std::thread::scope(|s| for who in ["man", "woman"] { for over in [2, 4] { s.spawn(move || {
+        let mut v = Voice::new(&data(who), over, 9).unwrap();
+        let mut r = engine_sim::noise::Rng::new(4 + over as u64);
+        v.wish.breathe = true;
+        for k in 0..60 {
+            let n = ["A", "O", "U", "E", "I"];
+            v.wish.on = r.uni() < 0.8;
+            v.wish.shape = vec![(n[(r.uni() * 5.0) as usize].into(), 1.0), (n[(r.uni() * 5.0) as usize].into(), r.uni())];
+            v.wish.take(&Json::parse(&format!("{{\"pitch\":{},\"push\":{},\"gap\":{},\"body\":{},\"nose\":{},\"unrest\":{}}}", 60.0 + 500.0 * r.uni(), 2500.0 * r.uni(), -0.3 + 2.0 * r.uni(), r.uni(), r.uni(), 4.0 * r.uni())).unwrap());
+            let x = v.block(9_600);
+            let top = x.iter().map(|x| dsp::peak(x)).fold(0.0, f32::max);
+            assert!(top.is_finite() && top < 60.0, "{who}, grid {over}, order {k}: {top} Pa, {:?}", v.wish);
+        }
+        assert!(v.air > 0.0, "{who}: lungs at {:.2} l", v.air * 1e3);
+    }); } });
+}
+#[test]
+fn breath_comes_back() {
+    let t = sing(&data("man"), "{\"push\":900}", 0.1, 2);
+    let mut v = t.v;
+    v.wish.breathe = true;
+    v.air = 3e-4;
+    let mut secs = 0.0;
+    while secs < 6.0 && (v.air < 2e-3) { v.block(4_800); secs += 0.1; }
+    assert!(v.air >= 2e-3, "only {:.2} l after 6 s", v.air * 1e3);
+}

@@ -1,4 +1,4 @@
-// The simulator as WebAssembly in a background thread. Messages in: {change}, {control}, {responses, id}, {place, id}; out: {bytes} as the
+// The simulator as WebAssembly in a background thread. Messages in: {change}, {control}, {responses, id}, {place, id}, {voice, id}; out: {bytes} as the
 // program would stream them, {responses, id}, {place, id} or {refused, id}, {failed}.
 const enc = new TextEncoder();
 let x, seen = 0, cost = 0, running = false, waiting = [];
@@ -10,7 +10,7 @@ const send = n => { if (n) { const b = get(n); postMessage({ bytes: b }, [b.buff
 function take(m) {
   if (m.change) { send(x.change(put(m.change))); if (!running) { running = true; pump(); } }
   if (m.control) { x.control(put(m.control)); speed = m.control.speed; seen = performance.now(); }
-  if (m.place) { const b = get(x.place(put(m.place))), ok = b[0] === 1, o = b.slice(4); postMessage(ok ? { id: m.id, place: o.buffer } : { id: m.id, refused: new TextDecoder().decode(o) }); }
+  if (m.place || m.voice) { const b = get(m.voice ? x.voice(put(m.voice)) : x.place(put(m.place))), ok = b[0] === 1, o = b.slice(4); postMessage(ok ? { id: m.id, place: o.buffer } : { id: m.id, refused: new TextDecoder().decode(o) }); }
   if (m.responses) { const n = x.responses(put(m.responses)), b = n ? get(n).buffer : null; postMessage({ id: m.id, responses: b }, b ? [b] : []); }
 }
 let speed = 1;

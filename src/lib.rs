@@ -5,6 +5,7 @@ pub mod ear;
 pub mod engine;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod files;
+pub mod folds;
 pub mod gas;
 pub mod json;
 pub mod listen;
@@ -23,6 +24,8 @@ pub mod shots;
 pub mod sim;
 pub mod starter;
 pub mod steel;
+pub mod tract;
+pub mod voice;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod starter_set;
 #[cfg(not(target_arch = "wasm32"))]

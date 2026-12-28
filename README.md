@@ -29,9 +29,13 @@ The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the prime
 
 **Listening** on the engine page: "Recorder clips at" records at a fixed level and cuts off what is louder (unticked: loud moments are turned down softly), "Hard metal parts" lets valves and springs tick, "Blurred street echoes" adds ledges and posts to the street.
 
+## Voice
+
+The page **Voice** speaks A, O, U, E and I with a calculated body: lungs, windpipe, vocal folds that the breath sets swinging, soft throat, tongue, lips and nose, all in 3D. Hold a letter, drag between the vowels, change pitch, breath and how tightly the folds close, or slow time down to 1/2000 to watch the folds clap and the waves leave the mouth. Man and woman are files in `voices/`. How it works: [docs/voice.md](docs/voice.md).
+
 ## Your own engine
 
-`engine_sim export` writes the built-in engines, scenarios, environments and guns as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
+`engine_sim export` writes the built-in engines, scenarios, environments, guns and voices as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
 
 ## Sound files
 
@@ -39,6 +43,7 @@ The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the prime
 engine_sim render pull --place street --out pull   # WAV files: mix and single sources
 engine_sim demo                                    # all scenarios and a page to listen, in out/listen
 engine_sim loops --out my_game/audio               # loops at 12 speeds on and off throttle, starter, catch, stop, for games
+engine_sim voice "A O U E I" --voice woman          # a human voice, letters in one word glide
 engine_sim help                                    # everything else
 ```
 

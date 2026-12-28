@@ -29,7 +29,7 @@ pub fn serve(port: Option<u16>, open: bool) -> Result<(), String> {
     let ports = port.map_or(8770..=8779, |p| p..=p);
     let (l, port) = ports.clone().find_map(|p| TcpListener::bind(("127.0.0.1", p)).ok().map(|l| (l, p))).ok_or(format!("port {} is in use", ports.start()))?;
     let url = format!("http://127.0.0.1:{port}");
-    println!("The engine runs at {url}\nFinished runs, spectrum, single sources: {url}/runs\nClose this window or press Ctrl+C to end.");
+    println!("The engine runs at {url}\nA human voice: {url}/voice\nFinished runs, spectrum, single sources: {url}/runs\nClose this window or press Ctrl+C to end.");
     if open {
         let _ = if cfg!(windows) { std::process::Command::new("cmd").args(["/c", "start", "", &url]).spawn() } else { std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(&url).spawn() };
     }
@@ -89,6 +89,7 @@ fn handle(mut s: TcpStream, jobs: &Jobs, running: &Running, port: u16) -> std::i
         ("GET", [""]) => send(&mut s, "200 OK", "text/html; charset=utf-8", files::page("index.html").unwrap().as_bytes()),
         ("GET", ["runs"]) => send(&mut s, "200 OK", "text/html; charset=utf-8", files::page("runs.html").unwrap().as_bytes()),
         ("GET", ["places"]) => send(&mut s, "200 OK", "text/html; charset=utf-8", files::page("places.html").unwrap().as_bytes()),
+        ("GET", ["voice"]) => send(&mut s, "200 OK", "text/html; charset=utf-8", files::page("voice.html").unwrap().as_bytes()),
         ("GET", ["web", n]) if n.ends_with(".js") => match files::page(n) {
             Some(t) => send(&mut s, "200 OK", "text/javascript; charset=utf-8", t.as_bytes()),
             None => send(&mut s, "404 Not Found", "text/plain", b""),
@@ -146,6 +147,15 @@ fn handle(mut s: TcpStream, jobs: &Jobs, running: &Running, port: u16) -> std::i
         ("GET", ["api", "engines"]) => json(&mut s, list("engines")),
         ("GET", ["api", "environments"]) => json(&mut s, list("environments")),
         ("GET", ["api", "guns"]) => json(&mut s, list("guns")),
+        ("GET", ["api", "voices"]) => json(&mut s, list("voices")),
+        ("POST", ["api", "voice"]) => {
+            let Ok(q) = Json::parse(&String::from_utf8_lossy(&body)) else { return send(&mut s, "400 Bad Request", "text/plain", b"question expected") };
+            match std::panic::catch_unwind(|| crate::voice::answer(&q)) {
+                Ok(Ok(b)) => send(&mut s, "200 OK", "application/octet-stream", &b),
+                Ok(Err(e)) => send(&mut s, "422 Unprocessable Content", "text/plain; charset=utf-8", e.as_bytes()),
+                _ => send(&mut s, "500 Internal Server Error", "text/plain", b"this voice could not be calculated"),
+            }
+        }
         ("POST", ["api", "place"]) => {
             let Ok(q) = Json::parse(&String::from_utf8_lossy(&body)) else { return send(&mut s, "400 Bad Request", "text/plain", b"question expected") };
             match std::panic::catch_unwind(|| crate::places::answer(&q)) {

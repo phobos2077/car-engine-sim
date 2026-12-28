@@ -1,0 +1,44 @@
+"""Writes voices/*.json with untuned vowels: throat and mouth of an adult man from magnetic resonance pictures (Story 2005: mean
+diameters and two modes, 44 sections from the glottis to the lips). `cargo run --release --example tune_voice` then fits the vowels."""
+import json, os, sys
+MEAN = "0.636 0.561 0.561 0.550 0.598 0.895 1.187 1.417 1.380 1.273 1.340 1.399 1.433 1.506 1.493 1.473 1.499 1.529 1.567 1.601 1.591 1.547 1.570 1.546 1.532 1.496 1.429 1.425 1.496 1.608 1.668 1.757 1.842 1.983 2.073 2.123 2.194 2.175 2.009 1.785 1.675 1.539 1.405 1.312"
+# signs follow from the smooth course (the source's print lost them); the sign of a whole mode is free
+ONE = "0.018 0.001 -0.013 -0.025 -0.036 -0.048 -0.062 -0.076 -0.093 -0.111 -0.130 -0.149 -0.167 -0.183 -0.196 -0.204 -0.207 -0.203 -0.193 -0.175 -0.151 -0.119 -0.082 -0.041 0.004 0.051 0.097 0.141 0.181 0.214 0.240 0.257 0.264 0.260 0.246 0.224 0.194 0.159 0.122 0.087 0.057 0.038 0.034 0.048"
+TWO = "0.013 -0.007 -0.029 -0.059 -0.088 -0.108 -0.120 -0.123 -0.118 -0.107 -0.092 -0.075 -0.056 -0.035 -0.014 0.008 0.032 0.057 0.084 0.111 0.138 0.164 0.188 0.206 0.218 0.221 0.214 0.195 0.164 0.121 0.070 0.013 -0.046 -0.100 -0.143 -0.167 -0.165 -0.132 -0.066 0.031 0.148 0.264 0.346 0.338"
+nums = lambda s: [float(x) for x in s.split()]
+# airways after Weibel (1963), from the glottis down: length (m), diameter (m), number side by side
+LUNG = [[.120, .0180, 1], [.0476, .0122, 2], [.0190, .0083, 4], [.0076, .0056, 8], [.0127, .0045, 16], [.0107, .0035, 32], [.0090, .0028, 64], [.0076, .0023, 128], [.0064, .00186, 256],
+        [.0054, .00154, 512], [.0046, .00130, 1024], [.0039, .00109, 2048], [.0033, .00095, 4096], [.0027, .00082, 8192], [.0023, .00074, 16384]]
+SIDES = [{"what": "left piriform fossa", "at": 0.022, "length": 0.017, "area": 0.7e-4}, {"what": "right piriform fossa", "at": 0.022, "length": 0.0185, "area": 0.7e-4}]
+MAN = {"title": "Man", "order": 0, "pitch": 110, "push": 600, "learnt": -0.22, "gap": 0.0, "body": 0.25, "rest_gap": 0.0025,
+       "folds": {"slices": 12, "length": 0.016, "thick": 0.003, "mucosa": 0.002, "ligament": 0.002, "muscle": 0.004, "damping": [0.17, 0.17, 0.17], "contact": 5, "swing": 6e-4, "soft_edge": 2e-5, "lean": 1.3e-4, "uneven": 0.02, "chink": 1e-6},
+       "airways": {"air": 0.0045, "resistance": 1.5e5, "loss": 5, "wall": {"mass": 15.4, "damping": 6000, "stiffness": 2000000}, "tubes": LUNG},
+       "tract": {"loss": 8, "wall": {"mass": 15.4, "damping": 3500, "stiffness": 380000}, "sides": SIDES},
+       "nose": {"at": 0.085, "length": 0.11, "port": 1e-4, "d": [8, 18, 24, 22, 17, 13], "loss": 12},
+       "noise": {"glottis": 0.01, "mouth": 0.0007}, "skin": 0.3, "effort": {"A": 0.88, "O": 1.05, "U": 1.25, "E": 1.0, "I": 1.3},
+       # resonances (Hz) with the folds shut that give the formants of the Qwen3-TTS reference voice while it sounds
+       "wanted": {"length": 0.168, "A": [705, 1290, 2500, 3500], "O": [410, 740, 2640, 3180], "U": [325, 650, 2460, 3350], "E": [432, 1740, 2500, 3500], "I": [250, 2110, 2720, 3450]}}
+def smaller(o, k):
+    return [[a * k, b * k, c] for a, b, c in o]
+WOMAN = dict(MAN, title="Woman", order=1, pitch=205, push=700,
+       folds=dict(MAN["folds"], length=0.0105, thick=0.0025, damping=[0.09, 0.09, 0.09], swing=3e-4, mucosa=0.0015, ligament=0.0015, muscle=0.003, soft_edge=1.5e-5, lean=1.4e-4, chink=1.5e-6),
+       airways=dict(MAN["airways"], air=0.0033, resistance=1.9e5, tubes=[[round(a, 5), round(b, 6), c] for a, b, c in smaller(LUNG, 0.87)]),
+       tract=dict(MAN["tract"], sides=[dict(s, at=0.018, length=round(s["length"] * 0.8, 4), area=0.45e-4) for s in SIDES]),
+       nose=dict(MAN["nose"], at=0.072, length=0.10, port=0.8e-4, d=[7, 16, 22, 20, 15, 12]), rest_gap=0.0018,
+       wanted={"length": 0.143, "A": [850, 1400, 2950, 4100], "O": [430, 880, 2950, 3950], "U": [345, 740, 2850, 3950], "E": [545, 2300, 2980, 4250], "I": [300, 2700, 3400, 4300]})
+def text(o, ind=0):
+    if isinstance(o, dict) and ind < 4: return "{\n" + ",\n".join(" " * (ind + 2) + json.dumps(k) + ": " + text(v, ind + 2) for k, v in o.items()) + "\n" + " " * ind + "}"
+    return json.dumps(o)
+def warp(v, pharynx):
+    """a woman's throat is shorter above all below the soft palate: her mean shape has its pharynx pressed together"""
+    n = len(v); cut = 0.5; out = []
+    for i in range(n):
+        x = (i + 0.5) / n; c = cut * pharynx / (cut * pharynx + 1 - cut)
+        y = x / c * cut if x < c else cut + (x - c) / (1 - c) * (1 - cut); s = y * n - 0.5; k = min(max(int(s), 0), n - 2); out.append(round(v[k] + (v[k + 1] - v[k]) * min(max(s - k, 0), 1), 4))
+    return out
+for name, j, pharynx, scale in (("man", MAN, 1, 1), ("woman", WOMAN, 0.88, 0.9)):
+    p = os.path.join(os.path.dirname(__file__), "..", "voices", name + ".json")
+    if os.path.exists(p) and "--again" not in sys.argv: print(name, "is there; --again starts over"); continue
+    d = [round(10 * scale * x, 2) for x in warp(nums(MEAN), pharynx)]
+    j = dict(j, modes={"scale": scale, "one": warp(nums(ONE), pharynx), "two": warp(nums(TWO), pharynx)}, vowels={"neutral": {"length": j["wanted"]["length"], "d": d}})
+    open(p, "w", newline="\n").write(text(j) + "\n")
