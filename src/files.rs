@@ -6,7 +6,7 @@ use std::path::PathBuf;
 macro_rules! inside {
     ($kind:literal: $($n:literal)*) => { &[$(($n, include_str!(concat!("../", $kind, "/", $n, ".json")))),*] };
 }
-const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastback" "fastback_raw");
+const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastback" "fastback_muscle" "fastback_raw");
 const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
 const GUNS: &[(&str, &str)] = inside!("guns": "shotgun" "revolver" "m16");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");

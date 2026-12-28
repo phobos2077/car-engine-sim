@@ -101,15 +101,16 @@ impl Body {
 
         // the shield follows the pipe until the pipe drops away faster than its spring pulls it back
         let g = &mut self.gap;
+        let off = g[0] > 0.0; // pressed on its seat it cannot hit it
         g[1] += (-acc - self.preload - (TAU * 18.0f64).powi(2) * g[0]) * dt;
         g[0] += g[1] * dt;
         if g[0] <= 0.0 {
-            if g[1] < -0.003 {
+            if off && g[1] < -0.003 {
                 self.hit.hit(-1.3 * g[1] * self.loose_m, 2.0e-4);
                 self.hits += 1;
             }
             g[0] = 0.0;
-            g[1] = (-0.3 * g[1]).max(0.0) * f64::from(g[1] < -0.003);
+            g[1] = (-0.3 * g[1]).max(0.0) * f64::from(off && g[1] < -0.003);
         }
         let knock = self.hit.step(dt);
         self.tin.push(0, knock);

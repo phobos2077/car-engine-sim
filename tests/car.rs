@@ -1,4 +1,5 @@
 //! What the shots taught the engine: hard metal parts and street echoes that blur.
+use engine_sim::json::Json;
 use engine_sim::listen::{mix, stems, Listener, Place};
 use engine_sim::sim::{run, Grid};
 use engine_sim::{files, places};
@@ -44,4 +45,23 @@ fn street_echo_is_a_wash() {
     let jump = (l.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / l.len() as f64 / 2.0).sqrt();
     println!("jumps {jump:.1} dB");
     assert!(jump < 2.5);
+}
+
+/// The healthy engine fires evenly where the raw one stumbles: its idle torque per cycle hardly changes, and the shield keeps still.
+#[test]
+fn muscle_engine_is_healthy() {
+    let one = |name: &str| {
+        let e = files::load("engines", name).unwrap();
+        let sc = Json::parse(r#"{"title":"t","duration":4,"start":{"rpm":850,"warm":2},"tracks":{"throttle":[[0,0]],"rpm":[[0,850]]}}"#).unwrap();
+        let t = run(&e, &sc, Grid { over: 1, dx: 0.035 }, 1, &|_| {}).unwrap();
+        let x = &stems(&t, &e, Listener { place: Place::Open, ..Listener::read(&e, &sc) })[0].ear[0];
+        // level of every firing, then how much the same cylinder's firings differ
+        let n = 48e3 * 120.0 / 850.0 / 8.0;
+        let l: Vec<f64> = (8..(x.len() as f64 / n) as usize - 1).map(|k| 10.0 * x[(k as f64 * n) as usize..((k + 1) as f64 * n) as usize].iter().map(|v| (*v as f64).powi(2)).sum::<f64>().log10()).collect();
+        let odd = (0..8).map(|c| { let v: Vec<f64> = l.iter().skip(c).step_by(8).copied().collect(); let m = v.iter().sum::<f64>() / v.len() as f64; (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt() }).sum::<f64>() / 8.0;
+        (odd, t.knocks)
+    };
+    let ((a, k), (b, _)) = std::thread::scope(|s| { let r = s.spawn(|| one("fastback_raw")); (one("fastback_muscle"), r.join().unwrap()) });
+    println!("firing to firing: muscle {a:.2} dB, {k} knocks, raw {b:.2} dB");
+    assert!(a < 1.6 && a < 0.7 * b && k == 0);
 }

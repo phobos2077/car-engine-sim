@@ -159,6 +159,8 @@ pub struct Outlet {
     pub open: Open,
     q0: f64,
     jet: Turb,
+    /// hiss of the sharp edge
+    lip: Turb,
 }
 
 /// What the driver and the test bench do at one moment.
@@ -317,6 +319,7 @@ pub struct Engine {
     k_pipe_noise: f64,
     k_thr_noise: f64,
     k_jet: f64,
+    k_lip: f64,
     spark_ring: f64,
     spark_v: f64,
     pub ch: Vec<f64>,
@@ -457,7 +460,7 @@ impl Engine {
         let intake = Net::new(g_i, dx, &spec_i, c.f_or("friction", 0.006));
         let fuel0 = 1.0 / (afr + 1.0);
         let amb = Res { p: P0, t: t_in, air: 1.0, fuel: 0.0 };
-        let mut outlets = vec![Outlet { name: "intake".into(), area: intake.end_area(0, false), net: 0, open: Open { t: t_in, ..Default::default() }, q0: 0.0, jet: Turb::new(rng.next()) }];
+        let mut outlets = vec![Outlet { name: "intake".into(), area: intake.end_area(0, false), net: 0, open: Open { t: t_in, ..Default::default() }, q0: 0.0, jet: Turb::new(rng.next()), lip: Turb::new(910) }];
 
         // exhaust network
         let mut node_names: Vec<String> = vec![];
@@ -477,7 +480,7 @@ impl Engine {
                     return Ok(End::Valve(q.parse::<usize>().map_err(|e| e.to_string())? - 1, 1));
                 }
                 if let Some(q) = t.strip_prefix("open:") {
-                    outlets.push(Outlet { name: q.into(), area: 0.0, net: 1, open: Open { t: 500.0, ..Default::default() }, q0: 0.0, jet: Turb::new(rng.next()) });
+                    outlets.push(Outlet { name: q.into(), area: 0.0, net: 1, open: Open { t: 500.0, ..Default::default() }, q0: 0.0, jet: Turb::new(rng.next()), lip: Turb::new(911 + outlets.len() as u64) });
                     return Ok(End::Open(outlets.len() - 1));
                 }
                 node_names.iter().position(|x| x == t).map(End::Node).ok_or(format!("exhaust pipe end `{t}`: no such node"))
@@ -594,7 +597,7 @@ impl Engine {
             starter: Starter::new(c, seed + 80), starter_on: 0.0, starter_f: [0.0; FORCES],
             leak: c.at("starter.leak").map(|v| v.arr().iter().filter_map(|x| x.num()).collect()).unwrap_or_default(),
             structure: Some(Structure { banks, body: Body::new(c, dt), case, tunnel, small }), forces: vec![0.0; 4 * n + 8 + FORCES + ticks], ticks, tick_rng: hr, shake: [0.0; 2], odd_mass, bends, chain: Turb::new(seed + 77), turb, thr_noise: Turb::new(seed + 78),
-            k_valve_noise: c.f_or("noise.valve_jet", 0.05), k_pipe_noise: c.f_or("noise.pipe", 0.05), k_thr_noise: c.f_or("noise.throttle", 0.05), k_jet: c.f_or("noise.exit_jet", 2e-5),
+            k_valve_noise: c.f_or("noise.valve_jet", 0.05), k_pipe_noise: c.f_or("noise.pipe", 0.05), k_thr_noise: c.f_or("noise.throttle", 0.05), k_jet: c.f_or("noise.exit_jet", 2e-5), k_lip: c.f_or("noise.lip", 0.0),
             spark_ring: 0.0, spark_v: 0.0, ch: vec![0.0; nc], ch_names, tick: 0, share: 1.0, max_cfl: 0.0, sum: Balance::default(),
         };
         for y in &mut e.cyl {
@@ -1093,7 +1096,10 @@ impl Engine {
             let m = (u.abs() / C0).min(1.6);
             let rho = P0 / (R * o.open.t.max(250.0));
             let w = self.k_jet * 0.5 * rho * u.abs().powi(3) * o.area * m * m * m;
-            self.ch[c + 1] = if u.abs() > 3.0 { (w * RHO0 * C0 / (4.0 * PI)).sqrt() * o.jet.get(0.6 * u.abs() / d, dt) } else { 0.0 };
+            // the flow tears off the edge of the pipe, as thick as its wall: small whirls, high tones, only while a pulse comes out. In fast
+            // flow the layer along the wall is thicker than the edge and hides it (70 m/s: chosen)
+            let lip = if self.k_lip > 0.0 && o.net == 1 && u > 3.0 { (w / self.k_jet.max(1e-12) * self.k_lip * RHO0 * C0 / (4.0 * PI)).sqrt() / (1.0 + (u / 70.0).powi(2)) * o.lip.get(0.2 * u / 0.002, dt) } else { 0.0 };
+            self.ch[c + 1] = lip + if u.abs() > 3.0 { (w * RHO0 * C0 / (4.0 * PI)).sqrt() * o.jet.get(0.6 * u.abs() / d, dt) } else { 0.0 };
             c += 2;
         }
         // forces on the structure

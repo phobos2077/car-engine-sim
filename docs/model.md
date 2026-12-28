@@ -124,6 +124,20 @@ Since 2026-12-28 its pipes follow the car's 3D model: both end below the right s
 
 `engines/*.json` and the loops for the game do not use any of it yet; the page switches it on for comparison.
 
+### From raw to muscle (`engines/fastback_muscle.json`, 2026-12-28)
+
+The raw engine sounded broken. One change at a time at 850 rpm, beside the car ("random" = how much the firings of the same cylinder differ, "pattern" = regular difference between the cylinders, the V8 rumble):
+
+| Raw engine with | Random | Pattern | Weak firings | Torque |
+|---|---|---|---|---|
+| nothing changed | 2.7 dB | 1.0 dB | 10 % | 31 Nm |
+| `spark.partial` 0 | 0.3 | 2.2 | 0 | 94 |
+| spark, scatter, noise, tolerance, cam one by one | 2.6-3.2 | 0.9-1.4 | 8-14 % | 31-53 |
+
+Uneven burning alone makes it stumble; the loose shield makes 10 to 14 dB of the rattle from 1 to 4 kHz (about 600 knocks in 6 s). So: `partial` 0.2, shield fixed (`loose_preload`), the first engine's cam, spark at 3 degrees, less idle air (the healthy engine needs less).
+
+New, `noise.lip`: the flow tears off the sharp edge of the pipe, power as U^3 M^3 like the jet but at a Strouhal number of its 2 mm edge, weaker above 70 m/s; strength and that limit are chosen. It gives the exhaust the treble that comes and goes with every firing: share at 4-8 / 8-16 kHz -36 / -36 dB at idle (recording -34 / -35, raw -39 / -46), -13 / -13 at full throttle (recording -13 / -15). `noise.pipe` 0.32 fills 500-1000 Hz.
+
 ## Loops for games
 
 `engine_sim loops` writes three sets: `inside` (driver's seat, two ears), `near` (3.3 m beside the car in the street), `far` (15 m behind it), one ear each. Each set: 12 speeds (850-6800 rpm), off and on the throttle, stop, and a start in pieces (`starter_set.rs`): `crank` (spin-up, then a loop over 5 engine cycles for as long as the key is held), `crank_out` (given up), `catch` (engine, from the first firing to idle) with `release` (the starter letting go); 48 kHz. The three starter files of a place share one scale; what lies below 26 Hz is taken out of them. `engine_loops.gd` holds the real level at the listening place and the level of the file per loop, the loop points of `crank`, and A-weighted levels of cranking and idle (the idle loop weighed at the rate it is played).

@@ -50,7 +50,7 @@ function tell() { if (on) link.control({ ...wish, played: Math.max(0, sound.now(
 setInterval(tell, 40);
 
 // ---- what is asked for
-const build = () => { const e = JSON.parse(JSON.stringify(file)); for (const [p, v] of Object.entries(changed)) panel.put(e, p, v); if ($('grid').value) e.grid = JSON.parse($('grid').value); e.mech ??= {}; if (!('mech.hard' in changed)) panel.put(e, 'mech.hard', $('hard').checked ? 1 : 0); return e; };
+const build = () => { const e = JSON.parse(JSON.stringify(file)); for (const [p, v] of Object.entries(changed)) panel.put(e, p, v); if ($('grid').value) e.grid = JSON.parse($('grid').value); e.mech ??= {}; if (!('mech.hard' in changed)) panel.put(e, 'mech.hard', $('hard').checked ? file.mech?.hard ?? .7 : 0); return e; };
 let wait = 0;
 function apply(p, v) { if (v === undefined) delete changed[p]; else changed[p] = v; $('reset').disabled = !Object.keys(changed).length; clearTimeout(wait); wait = setTimeout(() => { note('Building the engine …'); link.change(build()).catch(() => {}); }, 250); }
 let asked = 0;
