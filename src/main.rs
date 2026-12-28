@@ -12,7 +12,7 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   demo                               all scenarios + a page to listen -> out/listen/listen.html
   loops [--out dir]                  loops over speed and load, starter, catch, stop, for three places, for games -> out/loops/
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
-  export                             writes the built-in engines and scenarios as files to change
+  export                             writes the built-in engines, scenarios and environments as files to change
   measure <file.wav> ...             third-octave levels of recordings
 
   --engine <name|file>   engines/<name>.json (default fastback)
@@ -104,7 +104,7 @@ fn cli() -> Result<(), String> {
         Some("serve") => server::serve(a.get(1).and_then(|p| p.parse().ok()), false),
         Some("site") => site(Path::new(a.get(1).ok_or("which folder?")?), Path::new(a.get(2).ok_or("which .wasm file?")?)),
         Some("export") => {
-            for kind in ["engines", "scenarios"] {
+            for kind in ["engines", "scenarios", "environments"] {
                 std::fs::create_dir_all(kind).map_err(|e| e.to_string())?;
                 for (n, t) in files::built_in(kind) {
                     let p = Path::new(kind).join(format!("{n}.json"));
@@ -201,13 +201,15 @@ fn site(dir: &Path, wasm: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&web).map_err(|e| e.to_string())?;
     for (n, t) in files::PAGES {
         match *n {
-            "index.html" => w(dir.join(n), t.replace("<html lang=\"en\">", "<html lang=\"en\" data-browser>").as_bytes())?,
+            "index.html" | "places.html" => w(dir.join(n), t.replace("<html lang=\"en\">", "<html lang=\"en\" data-browser>").as_bytes())?,
             "runs.html" => {}
             _ => w(web.join(n), t.as_bytes())?,
         }
     }
     w(web.join("engine-worker.js"), files::WORKER.as_bytes())?;
-    w(web.join("engines.json"), Json::Arr(files::all("engines").into_iter().map(|(n, j)| Json::obj(vec![("name", n.as_str().into()), ("data", j)])).collect()).text().as_bytes())?;
+    for kind in ["engines", "environments"] {
+        w(web.join(format!("{kind}.json")), Json::Arr(files::all(kind).into_iter().map(|(n, j)| Json::obj(vec![("name", n.as_str().into()), ("data", j)])).collect()).text().as_bytes())?;
+    }
     w(web.join("engine_sim.wasm"), &std::fs::read(wasm).map_err(|e| format!("{}: {e}", wasm.display()))?)?;
     println!("{}", dir.display());
     Ok(())

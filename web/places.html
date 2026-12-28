@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Environments: how sound travels</title>
+<style>
+:root { color-scheme: dark; --bg: #0e0f10; --card: #17191a; --line: #2e3133; --ink: #ecebe6; --soft: #a2a5a4; --hot: #f08a3c; --go: #72cc9e; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 "Segoe UI", system-ui, sans-serif; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 372px; }
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#view { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; } #view:active { cursor: grabbing; }
+#tags span { position: absolute; left: 0; top: 0; font-size: 12px; color: #dfe2e2; text-shadow: 0 0 4px #000, 0 0 2px #000; pointer-events: none; white-space: nowrap; }
+.over { position: absolute; background: color-mix(in srgb, var(--card) 86%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+#shows { left: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; max-width: calc(100% - 24px); }
+#note { right: 12px; top: 12px; max-width: 320px; } #note:empty { display: none; }
+nav { display: flex; gap: 14px; flex-wrap: wrap; } nav b { color: var(--ink); }
+aside { grid-row: 1 / 3; grid-column: 2; overflow-y: auto; border-left: 1px solid var(--line); background: var(--card); padding: 12px 14px 40px; scrollbar-gutter: stable; }
+h1 { font-size: 15px; margin: 0; } h2 { font-size: 15px; margin: 18px 0 6px; } aside h2:first-of-type { margin-top: 4px; }
+footer { grid-column: 1; border-top: 1px solid var(--line); background: var(--card); padding: 10px 16px 12px; display: grid; gap: 8px; }
+.bar { display: flex; gap: 8px 18px; align-items: center; flex-wrap: wrap; }
+button, select { font: inherit; color: var(--ink); background: #22262a; border: 1px solid #40464a; border-radius: 6px; padding: 5px 10px; min-height: 32px; max-width: 100%; }
+button { cursor: pointer; } button:hover { border-color: var(--hot); } button[aria-pressed=true] { background: #4b3320; border-color: var(--hot); } button:disabled { opacity: .5; cursor: default; }
+button.main { background: #2a4034; border-color: var(--go); font-weight: 600; }
+:focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
+.seg { display: flex; flex-wrap: wrap; } .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin: 0; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button[aria-pressed=true] { position: relative; }
+#time { width: 100%; height: 118px; display: block; touch-action: none; cursor: ew-resize; background: #101213; border-radius: 6px; }
+.soft { color: var(--soft); font-size: 12px; margin: 4px 0; }
+label.c { display: inline-flex; gap: 5px; align-items: center; min-height: 26px; } input { accent-color: var(--hot); }
+.s { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; margin: 8px 0; } .s input { grid-column: 1 / -1; width: 100%; } .s output { font-variant-numeric: tabular-nums; }
+.pick { display: grid; gap: 4px; margin: 6px 0; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } td { padding: 3px 0; text-align: right; } td:first-child { text-align: left; color: var(--soft); } tr + tr td { border-top: 1px solid #24282a; }
+.key { display: flex; gap: 4px 14px; flex-wrap: wrap; font-size: 12px; color: var(--soft); } .key i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+a { color: #ffb27a; }
+[hidden] { display: none !important; }
+@media (max-width: 900px) { html, body { height: auto; } body { display: block; } #stage { height: 58vh; } aside { border: 0; overflow: visible; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" tabindex="0" aria-label="3D view of the place and the sound in it; drag to turn, wheel to zoom, right button to move"></canvas>
+  <div id="tags" aria-hidden="true"></div>
+  <div id="shows" class="over">
+    <nav aria-label="Views"><a href="./">Engine</a><b aria-current="page">Environments</b><a href="runs" data-program>Finished runs</a></nav>
+    <div class="seg" id="looks" role="group" aria-label="View"><button data-v="place">Whole place</button><button data-v="ear">At the ear</button><button data-v="top">From above</button></div>
+    <div class="bar"><label class="c"><input type="checkbox" data-s="ground" checked> waves on the ground</label><label class="c"><input type="checkbox" data-s="walls" checked> on the walls</label><label class="c"><input type="checkbox" data-s="upright"> upright slice</label><label class="c"><input type="checkbox" data-s="rays" checked> arriving echoes</label></div>
+  </div>
+  <div id="note" class="over" role="status"></div>
+</div>
+<aside>
+  <h2>Environment</h2>
+  <select id="env" aria-label="Environment"></select>
+  <p class="soft" id="about"></p>
+  <h2>What makes the sound</h2>
+  <select id="source" aria-label="Source of the sound"></select>
+  <div id="knobs"></div>
+  <h2>Where the ear is</h2>
+  <div id="places"></div>
+  <h2>Numbers</h2>
+  <table id="now"><tbody></tbody></table>
+  <p class="soft">Echo of the place: the time a loud sound takes to fall by 60 dB, measured on its first 25 dB.</p>
+  <h2 id="wallsTitle">Walls</h2>
+  <p class="soft">Share of the sound a wall throws back. 0 = open.</p>
+  <div id="walls"></div>
+</aside>
+<footer>
+  <div class="bar">
+    <button id="run">Pause</button>
+    <div class="seg" id="speeds" role="group" aria-label="Speed of the picture"></div>
+    <button id="listen" class="main">Listen</button><button id="dry">Without echoes</button>
+    <label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
+    <label class="c"><input type="checkbox" id="true" checked> as loud as in life, for the ear</label>
+  </div>
+  <canvas id="time" aria-label="Sound at the ear over time; drag to move through it"></canvas>
+  <div class="key"><span><i style="background:#ecebe6"></i>direct</span><span><i style="background:#f0a04c"></i>one bounce</span><span><i style="background:#d9583f"></i>two or more</span><span><i style="background:#6fb7e6"></i>bushes, ledges, posts (waves drawn 5 x stronger)</span><span id="clock"></span></div>
+</footer>
+<script type="module" src="web/places.js"></script>
+</body>
+</html>

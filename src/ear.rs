@@ -28,6 +28,10 @@ fn phon(b: usize, spl: f64) -> f64 {
 /// `x`: ears in Pa at 48 kHz. The loudest band plays at `target` phon, `range` is the share of the range of loudness that stays.
 /// Both ears get the same change, so directions stay.
 pub fn heard(x: &[Vec<f32>], target: f64, range: f64) -> Vec<Vec<f32>> {
+    heard_after(x, target, range, 0.06)
+}
+/// `release` (s): how fast the ear lets go of a loud moment. Echoes behind a very short crack need less than the running engine.
+pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64) -> Vec<Vec<f32>> {
     let len = x[0].len();
     let win: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (TAU * i as f64 / N as f64).cos()).collect();
     let frames = len / HOP + 5;
@@ -48,8 +52,8 @@ pub fn heard(x: &[Vec<f32>], target: f64, range: f64) -> Vec<Vec<f32>> {
         (re, im)
     }).collect()).collect();
     let scale = 2.0 / (N as f64 * 0.5).powi(2);
-    // the ear follows a rise at once and lets go over about 60 ms
-    let keep = 10f64.powf(-(HOP as f64 / 48e3) / 0.06 * 0.4343);
+    // the ear follows a rise at once and lets go over `release`
+    let keep = 10f64.powf(-(HOP as f64 / 48e3) / release * 0.4343);
     let mut last = [0.0f64; 29];
     let levels: Vec<[f64; 29]> = (0..frames).map(|j| {
         let mut l = [0.0; 29];

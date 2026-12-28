@@ -60,6 +60,14 @@ pub extern "C" fn block(quiet: f64, cost: f64) -> usize {
         Some(p) => { let b = a.metal.pack(p); answer(a, b) }
     }
 }
+/// A question for `places::answer` in the buffer; answers with 1 and its bytes, or 0 and a message.
+#[no_mangle]
+pub extern "C" fn place(n: usize) -> usize {
+    let a = all();
+    let r = text(a, n).ok_or_else(|| "question expected".to_string()).and_then(|j| crate::places::answer(&j));
+    let b = match r { Ok(b) => [vec![1, 0, 0, 0], b].concat(), Err(e) => [vec![0, 0, 0, 0], e.into_bytes()].concat() };
+    answer(a, b)
+}
 /// Buffer: {"engine": .., "pos": [x, y, z], "ground": g, "place": ".."}; 0 = failed.
 #[no_mangle]
 pub extern "C" fn responses(n: usize) -> usize {

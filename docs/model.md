@@ -120,3 +120,20 @@ Every loop has 3072 samples per engine cycle whatever its speed, so one playback
 ## Sources
 
 Toro, Riemann Solvers and Numerical Methods for Fluid Dynamics (HLLC, MUSCL-Hancock, Sod test); Heywood, Internal Combustion Engine Fundamentals (Wiebe, Woschni, valve flow, friction); Levine and Schwinger 1948 (open pipe); Munjal, Acoustics of Ducts and Mufflers (perforated liners, wall losses); Lighthill (jet noise); engine data: usual values of 1960s American V8s, no brand's drawing.
+
+## Environments (`places.rs`, `blow.rs`, `environments/*.json`)
+
+A place is a box whose sides may be missing (`null`) or open (0), plus small things that throw sound back. Coordinates as for the car: x right, y up, z back.
+
+| Entry | Meaning |
+|---|---|
+| `box` | from and to in x, y, z (m); `null` = no wall there |
+| `low`, `high` | share of the pressure each side throws back below and above 500 Hz: x-, x+, y-, y+, z-, z+; at most 0.97; a minus sign = an opening |
+| `rough`, `mirror` | rough walls: mean delay (s) of the wash behind an echo, and the share that stays a mirror image |
+| `things` | `bush`, `ledge` or `post`: number per m2 (`per_m2`) or per metre along the walls (`per_m`), `reach`, `size`, `height`, share thrown back (`back`) |
+| `source`, `ear`, `secs`, `view` | where the page starts, length of the sound, distance of the camera and size of the drawn ground |
+
+- **Pulse and falling things:** every mirror image is one arrival; rough walls add a dense random wash with the energy the image lost. Small things send on size / 2 of what reaches them, spread over their depth. Air absorbs treble along the way.
+- **Bullets:** shock front after Whitham from speed, calibre, length and distance; mirror images of the whole path; each small thing is hit when the front reaches it. The noise of the wake follows from the power of the drag. They need a place open at both ends.
+- **Falling things:** rigid body with its vibration modes (thin shells, calculated beforehand by `tools/things.py`) against rough ground; only the first blow. The page draws the slow modes, enlarged.
+- Not in it: sound bending around edges, shadows, more than one bounce among the small things, wind. The page's cabin and engine bay use the walls of the engine's model, but a source inside instead of the ways in through windows, roof and firewall. Chosen by ear, not derived: `rough`, `mirror`, `back`, share of the drag that becomes noise.

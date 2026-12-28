@@ -47,6 +47,7 @@ a { color: #ffb27a; }
   <canvas id="view" tabindex="0" aria-label="3D view of the running engine; drag to turn, wheel to zoom, right button to move"></canvas>
   <div id="tags" aria-hidden="true"></div>
   <div id="shows" class="over">
+    <nav aria-label="Views" style="display:flex;gap:14px"><b aria-current="page">Engine</b><a href="places" id="toPlaces">Environments</a><a href="runs" id="more">Finished runs</a></nav>
     <div class="seg" id="looks" role="group" aria-label="View"><button data-v="engine">Engine</button><button data-v="cylinders">Cylinders</button><button data-v="exhaust">Exhaust</button><button data-v="car">Car</button><button data-v="waves">Sound waves</button></div>
     <div class="seg" id="kinds" role="group" aria-label="Colour of the gas"><button data-v="0">Pressure</button><button data-v="1">Temperature</button><button data-v="2">Gas speed</button></div>
     <div class="checks"><label class="c"><input type="checkbox" data-s="ground" checked> waves on the ground</label><label class="c"><input type="checkbox" data-s="upright"> upright slice</label><label class="c"><input type="checkbox" data-s="gas" checked> gas flow</label><label class="c"><input type="checkbox" data-s="car" checked> car</label><label class="c"><input type="checkbox" data-s="labels" checked> names</label></div>
@@ -71,7 +72,6 @@ a { color: #ffb27a; }
   <div class="row"><span>Calculation <i>Light: a third of the work, less treble</i></span><div><select id="grid"></select></div></div>
   <div class="row"><button id="reset" disabled>Undo all changes</button><div></div></div>
   <div id="data"></div>
-  <p class="soft" id="more"><a href="runs">Finished runs, spectrum, single sources</a></p>
 </aside>
 <footer>
   <button id="key" aria-pressed="false">Start</button>

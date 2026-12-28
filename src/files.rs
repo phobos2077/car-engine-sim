@@ -1,4 +1,4 @@
-//! Engines, scenarios and pages travel inside the program. Own files in the folders `engines` and `scenarios` where it is
+//! Engines, scenarios, environments and pages travel inside the program. Own files in the folders of these names where it is
 //! started come on top; one with the same name replaces the built-in one.
 use crate::json::Json;
 use std::path::PathBuf;
@@ -7,12 +7,13 @@ macro_rules! inside {
     ($kind:literal: $($n:literal)*) => { &[$(($n, include_str!(concat!("../", $kind, "/", $n, ".json")))),*] };
 }
 const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastback" "fastback_raw");
+const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");
 
 pub const PAGES: &[(&str, &str)] = &[
-    ("index.html", include_str!("../web/index.html")), ("runs.html", include_str!("../web/runs.html")), ("gl.js", include_str!("../web/gl.js")),
+    ("index.html", include_str!("../web/index.html")), ("runs.html", include_str!("../web/runs.html")), ("places.html", include_str!("../web/places.html")), ("gl.js", include_str!("../web/gl.js")),
     ("link.js", include_str!("../web/link.js")), ("live.js", include_str!("../web/live.js")), ("panel.js", include_str!("../web/panel.js")),
-    ("scene.js", include_str!("../web/scene.js")), ("sound.js", include_str!("../web/sound.js")),
+    ("scene.js", include_str!("../web/scene.js")), ("sound.js", include_str!("../web/sound.js")), ("places.js", include_str!("../web/places.js")),
 ];
 pub const WORKER: &str = include_str!("../web/engine-worker.js");
 pub const LISTEN: &str = include_str!("../web/listen.html");
@@ -21,7 +22,7 @@ pub fn page(name: &str) -> Option<&'static str> {
     PAGES.iter().find(|p| p.0 == name).map(|p| p.1)
 }
 pub fn built_in(kind: &str) -> &'static [(&'static str, &'static str)] {
-    if kind == "engines" { ENGINES } else { SCENARIOS }
+    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, _ => SCENARIOS }
 }
 
 /// `name`: JSON text, a path ending in .json, or a name in the own folder or in the program.

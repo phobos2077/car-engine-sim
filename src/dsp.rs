@@ -147,15 +147,14 @@ pub fn fft(re: &mut [f64], im: &mut [f64]) {
     let mut l = 2;
     while l <= n {
         let a = -TAU / l as f64;
-        for k in 0..l / 2 {
-            let (s, c) = (a * k as f64).sin_cos();
-            for i in (k..n).step_by(l) {
-                let q = i + l / 2;
-                let (tr, ti) = (re[q] * c - im[q] * s, re[q] * s + im[q] * c);
-                re[q] = re[i] - tr;
-                im[q] = im[i] - ti;
-                re[i] += tr;
-                im[i] += ti;
+        let turn: Vec<(f64, f64)> = (0..l / 2).map(|k| (a * k as f64).sin_cos()).collect();
+        for (re, im) in re.chunks_exact_mut(l).zip(im.chunks_exact_mut(l)) {
+            let ((r0, r1), (i0, i1)) = (re.split_at_mut(l / 2), im.split_at_mut(l / 2));
+            for ((((r0, r1), i0), i1), (s, c)) in r0.iter_mut().zip(r1).zip(i0).zip(i1).zip(&turn) {
+                let (tr, ti) = (*r1 * c - *i1 * s, *r1 * s + *i1 * c);
+                (*r1, *i1) = (*r0 - tr, *i0 - ti);
+                *r0 += tr;
+                *i0 += ti;
             }
         }
         l <<= 1;

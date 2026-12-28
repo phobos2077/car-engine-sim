@@ -1,0 +1,13 @@
+{
+  "title": "Car cabin",
+  "note": "The box behind the driver's seat sound of the engines: 1.36 x 1.05 x 1.8 m, side windows down, seats that swallow the treble. The driver sits on the left.",
+  "order": 3,
+  "box": [[-0.68, 0.68], [0.36, 1.41], [-0.55, 1.25]],
+  "low": [0.86, 0.86, 0.88, 0.93, 0.92, 0.88],
+  "high": [0.79, 0.79, 0.50, 0.75, 0.80, 0.55],
+  "windows": 0.26,
+  "source": [0.1, 0.45, 0.1],
+  "ear": [-0.38, 1.17, 0.36],
+  "secs": 0.4,
+  "view": {"far": 3.4, "size": 1.4}
+}

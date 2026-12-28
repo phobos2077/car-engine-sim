@@ -1,5 +1,5 @@
 // The 3D picture: pipes coloured cell by cell, cylinders with pistons and valves, blower, car outline, and the sound around it.
-import { V, M, program, mesh, box, pulled, ball, smoothPath } from './gl.js';
+import { V, M, program, mesh, box, pulled, ball, smoothPath, orbit } from './gl.js';
 
 const RATE = 48000, C = 346, P0 = 101325, WIDE = 2048, PAST = 8192;
 const FLOATS = 4; // per cell: pressure, temperature, speed, flame
@@ -58,24 +58,9 @@ export class Scene {
     this.points = mesh(gl, new Float32Array(1800 * 4), [4]);
     const tex = (w, h, f, k) => { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); for (const [a, b] of [[gl.TEXTURE_MIN_FILTER, k], [gl.TEXTURE_MAG_FILTER, k], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, a, b); return t; };
     this.cells = tex(WIDE, 1, gl.RGBA32F, gl.NEAREST); this.past = tex(PAST, SOURCES, gl.R32F, gl.NEAREST);
-    this.grab();
+    orbit(canvas, this.eye, [.45, 30], () => { this.goal = null; });
   }
 
-  grab() {
-    const c = this.canvas, e = this.eye, on = new Map(); let gap = 0;
-    c.addEventListener('contextmenu', x => x.preventDefault());
-    c.addEventListener('pointerdown', x => { c.setPointerCapture(x.pointerId); on.set(x.pointerId, [x.clientX, x.clientY, x.button || x.shiftKey]); this.goal = null; gap = 0; });
-    for (const k of ['pointerup', 'pointercancel']) c.addEventListener(k, x => on.delete(x.pointerId));
-    c.addEventListener('pointermove', x => {
-      const o = on.get(x.pointerId); if (!o) return; const dx = x.clientX - o[0], dy = x.clientY - o[1]; o[0] = x.clientX; o[1] = x.clientY;
-      if (on.size === 2) { const [a, b] = [...on.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) this.zoom(gap / d); gap = d; return; }
-      if (o[2]) { const k = e.far / c.clientHeight * .9, r = [Math.cos(e.yaw), 0, -Math.sin(e.yaw)]; e.to = V.add(e.to, V.add(V.mul(r, -dx * k), [0, dy * k, 0])); }
-      else { e.yaw -= dx * .006; e.tilt = Math.max(-.2, Math.min(1.5, e.tilt + dy * .006)); }
-    });
-    c.addEventListener('wheel', x => { x.preventDefault(); this.goal = null; this.zoom(Math.exp(x.deltaY * .001)); }, { passive: false });
-    c.addEventListener('keydown', x => { const k = { ArrowLeft: [-.08, 0], ArrowRight: [.08, 0], ArrowUp: [0, .06], ArrowDown: [0, -.06] }[x.key]; if (k) { e.yaw += k[0]; e.tilt = Math.max(-.2, Math.min(1.5, e.tilt + k[1])); this.goal = null; x.preventDefault(); } else if (x.key === '+' || x.key === '-') this.zoom(x.key === '+' ? .9 : 1.1); });
-  }
-  zoom(k) { this.eye.far = Math.max(.45, Math.min(30, this.eye.far * k)); }
   look(name) {
     this.only = name === 'cylinders'; // the rest steps back
     const k = this.crank ?? [0, .5, -1.3];

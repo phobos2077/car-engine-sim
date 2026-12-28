@@ -1,3 +1,4 @@
+pub mod blow;
 pub mod body;
 pub mod dsp;
 pub mod ear;
@@ -11,6 +12,7 @@ pub mod loops;
 pub mod live;
 pub mod mech;
 pub mod noise;
+pub mod places;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 pub mod sim;

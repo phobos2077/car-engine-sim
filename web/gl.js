@@ -85,3 +85,19 @@ export function smoothPath(pts, count) {
   for (let i = 0; i < count; i++) { const w = s.at(-1) * i / (count - 1); while (j < s.length - 2 && s[j + 1] < w) j++; out.push(V.mix(fine[j], fine[j + 1], Math.min(1, (w - s[j]) / (s[j + 1] - s[j] || 1)))); }
   return { pts: out, len: s.at(-1) };
 }
+
+// turning, moving and zooming of the camera `e` = { yaw, tilt, far, to }; `touched`: somebody took hold of it
+export function orbit(c, e, [near, far], touched = () => {}) {
+  const on = new Map(), zoom = k => { e.far = Math.max(near, Math.min(far, e.far * k)); }, tip = d => { e.tilt = Math.max(-.2, Math.min(1.5, e.tilt + d)); }; let gap = 0;
+  c.addEventListener('contextmenu', x => x.preventDefault());
+  c.addEventListener('pointerdown', x => { c.setPointerCapture(x.pointerId); on.set(x.pointerId, [x.clientX, x.clientY, x.button || x.shiftKey]); touched(); gap = 0; });
+  for (const k of ['pointerup', 'pointercancel']) c.addEventListener(k, x => on.delete(x.pointerId));
+  c.addEventListener('pointermove', x => {
+    const o = on.get(x.pointerId); if (!o) return; const dx = x.clientX - o[0], dy = x.clientY - o[1]; o[0] = x.clientX; o[1] = x.clientY;
+    if (on.size === 2) { const [a, b] = [...on.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (gap) zoom(gap / d); gap = d; return; }
+    if (o[2]) { const k = e.far / c.clientHeight * .9, r = [Math.cos(e.yaw), 0, -Math.sin(e.yaw)]; e.to = V.add(e.to, V.add(V.mul(r, -dx * k), [0, dy * k, 0])); }
+    else { e.yaw -= dx * .006; tip(dy * .006); }
+  });
+  c.addEventListener('wheel', x => { x.preventDefault(); touched(); zoom(Math.exp(x.deltaY * .001)); }, { passive: false });
+  c.addEventListener('keydown', x => { const k = { ArrowLeft: [-.08, 0], ArrowRight: [.08, 0], ArrowUp: [0, .06], ArrowDown: [0, -.06] }[x.key]; if (k) { e.yaw += k[0]; tip(k[1]); touched(); x.preventDefault(); } else if (x.key === '+' || x.key === '-') zoom(x.key === '+' ? .9 : 1.1); });
+}

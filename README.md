@@ -19,9 +19,15 @@ Choose one in the list of engines on the page:
 - Rusty fastback: the same engine with both banks blowing into one stack; even and tame.
 - Check engine: stock 7 l V8 with silencers, for comparison with recordings.
 
+## Environments
+
+The page **Environments** (link at the top left) shows how sound travels in the places the simulator knows: open desert, a street between houses, a garage, the car's cabin, the engine bay, bare ground. Choose what makes the sound (a short pulse, a bullet flying past, a falling drum, pot or grenade), move it and the ear, change how much each wall throws back, and watch the waves in slow motion. The finished sound can be played with and without its echoes. Double click on the ground: the ear goes there.
+
+Every environment is a small file in `environments/`: walls, how much they throw back, bushes or ledges. A new file there appears in the list.
+
 ## Your own engine
 
-`engine_sim export` writes the built-in engines and scenarios as JSON files into the folders `engines` and `scenarios`. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
+`engine_sim export` writes the built-in engines, scenarios and environments as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
 
 ## Sound files
 
