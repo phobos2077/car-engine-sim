@@ -323,6 +323,20 @@ fn loops_are_seamless() {
     assert!((a / b - 1.0).abs() < 0.12, "level {a} at the seam, {b} elsewhere");
 }
 
+/// The recorder of the loops leaves quiet sound alone, cuts loud sound off at its level, and is only there where the engine asks for it.
+#[test]
+fn loops_are_recorded_at_a_fixed_level() {
+    use engine_sim::loops::recorder;
+    let tone = |db: f64| vec![(0..9600).map(|i| (2e-5 * 10f64.powf(db / 20.0) * (2.0 * PI * 200.0 * i as f64 / 48e3).sin()) as f32).collect::<Vec<f32>>()];
+    let peak = |x: &[Vec<f32>]| 20.0 * (dsp::peak(&x[0][4800..9000]) as f64 / 2e-5).log10();
+    let e = engine("fastback_muscle", &[]);
+    assert!((peak(&recorder(&e, 0, tone(100.0))) - 100.0).abs() < 0.2);
+    let loud = peak(&recorder(&e, 0, tone(125.0)));
+    assert!((loud - 113.0).abs() < 1.0, "peak {loud} dB");
+    let raw = engine("fastback_raw", &[]);
+    assert_eq!(recorder(&raw, 0, tone(125.0)), tone(125.0));
+}
+
 /// An engine pushed round on its mounts swings at the frequency of a torsion spring, and shields the car from fast shaking.
 #[test]
 fn engine_mounts_swing_and_isolate() {

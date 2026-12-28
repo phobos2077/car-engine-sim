@@ -8,6 +8,7 @@ pub mod files;
 pub mod gas;
 pub mod json;
 pub mod listen;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod loops;
 pub mod live;
 pub mod mech;
@@ -22,6 +23,7 @@ pub mod shots;
 pub mod sim;
 pub mod starter;
 pub mod steel;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod starter_set;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stream;

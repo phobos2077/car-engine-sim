@@ -1,6 +1,7 @@
 //! Material for the game: seamless loops over engine speed and load heard from three places, start-up, stop, level table.
 use crate::dsp;
 use crate::ear;
+use crate::shots;
 use crate::starter_set;
 use crate::json::Json;
 use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
@@ -58,12 +59,28 @@ pub fn cycles_for(secs: f64, rpm: f64, pulses_per_cycle: f64) -> f64 {
     (0..14).map(|i| n0 + i as f64).find(|&n| off(n) < 0.045).unwrap_or(n0)
 }
 
+/// Where the three sets listen.
+pub fn listeners(e: &Json) -> [Listener; 3] {
+    let here = Listener::read(e, e);
+    let place = if e.f_or("loops.blur", 0.0) > 0.0 { Place::Blur } else { Place::Street };
+    [Listener::driver(), Listener { place, ..here }, Listener { place, pos: FAR, ..here }]
+}
+
+/// Through a recorder that is full at `loops.record` dB (one level per set), as on the page: without what lies below
+/// hearing, louder is cut off. Still in Pa. Engines without that entry stay as they are.
+pub fn recorder(e: &Json, set: usize, x: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
+    let Some(level) = e.at("loops.record").and_then(|l| l.arr().get(set)?.num()) else { return x };
+    let full = (2e-5 * 10f64.powf(level / 20.0)) as f32;
+    x.into_iter().map(|mut c| {
+        starter_set::high_pass(&mut c, 22.0);
+        shots::recorded(c.into_iter(), level).into_iter().map(|v| v * full).collect()
+    }).collect()
+}
+
 /// What the three sets hear.
 fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
-    let here = Listener::read(e, e);
-    let l = [Listener::driver(), Listener { place: Place::Street, ..here }, Listener { place: Place::Street, pos: FAR, ..here }];
-    l.iter().enumerate().map(|(i, &l)| {
-        if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] }
+    listeners(e).iter().enumerate().map(|(i, &l)| {
+        recorder(e, i, if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] })
     }).collect()
 }
 

@@ -122,7 +122,7 @@ Since 2026-12-28 its pipes follow the car's 3D model: both end below the right s
 | Page: recorder that clips | fixed level per place instead of a soft leveller | louder and rougher at full throttle, idle quieter against it |
 | Steepening of the pulses in the air | not built in: 50 Pa at 1 m shift a front by about 0.005 ms over 3 m | not audible |
 
-`engines/*.json` and the loops for the game do not use any of it yet; the page switches it on for comparison.
+The muscle fastback uses all of it, its loops for the game too: `loops.blur`, and `loops.record`, the levels (dB) at which the recorder is full in the seat, beside the car and down the street: 113, 103, 92, the same as on the page. The levels in the table are those of the recording. The other engines' loops stay as they were.
 
 ### From raw to muscle (`engines/fastback_muscle.json`, 2026-12-28)
 

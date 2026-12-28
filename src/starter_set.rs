@@ -7,8 +7,8 @@
 //! scale, so that they keep their levels against each other.
 use crate::dsp;
 use crate::json::Json;
-use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
-use crate::loops::{file_level, for_the_ear, spl, SETS};
+use crate::listen::{mix, stems, stems_at};
+use crate::loops::{file_level, for_the_ear, listeners, recorder, spl, SETS};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -75,20 +75,18 @@ fn only(t: &Take, keep: impl Fn(&str) -> bool) -> Take {
 
 /// What the three sets hear, without what lies below hearing (the body heaving with every compression).
 fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
-    let here = Listener::read(e, e);
-    let l = [Listener::driver(), Listener { place: Place::Street, ..here }, Listener { place: Place::Street, pos: FAR, ..here }];
-    l.iter().enumerate().map(|(i, &l)| {
+    listeners(e).iter().enumerate().map(|(i, &l)| {
         let mut x = if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] };
         for c in &mut x {
             high_pass(c, 26.0);
             high_pass(c, 26.0);
         }
-        x
+        recorder(e, i, x)
     }).collect()
 }
 
 /// Second order, Butterworth.
-fn high_pass(x: &mut [f32], f: f64) {
+pub fn high_pass(x: &mut [f32], f: f64) {
     let w = std::f64::consts::TAU * f / 48e3;
     let (c, al) = (w.cos(), w.sin() * std::f64::consts::FRAC_1_SQRT_2);
     let (b0, a0) = ((1.0 + c) / 2.0, 1.0 + al);

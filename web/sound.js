@@ -31,12 +31,12 @@ registerProcessor('player', Player);`;
 
 // pressure (Pa) that fills the loudspeaker, per place
 // the same for a recorder that is cut off above (dB)
-export const CLIP = { street: 106, cabin: 116, open: 105, far: 95 };
+export const CLIP = { street: 103, cabin: 113, open: 102, far: 92 };
 const OVER = 16, CUT = Float32Array.from({ length: 16385 }, (_, i) => { const v = (i / 8192 - 1) * OVER, a = Math.abs(v); return .9 * Math.sign(v) * (a < .8 ? a : 1 - .2 * Math.exp(-(a - .8) / .2)); });
 const FULL = { street: 3, cabin: 8, open: 2.5, far: 1.2 };
 
 export class Sound {
-  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = 1; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; this.clip = 106; this.cuts = true; }
+  constructor() { this.stems = { exhaust: 1, intake: 1, mech: 1, body: 1 }; this.volume = 1; this.speed = 1; this.pos = 0; this.at = performance.now(); this.end = 0; this.gaps = 0; this.place = 'street'; this.clip = 103; this.cuts = true; }
 
   async start() {
     if (this.ctx) return this.ctx.resume();
