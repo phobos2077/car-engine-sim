@@ -163,16 +163,29 @@ impl Tube {
 }
 
 /// A dead end or a second way out beside a tube, joined to one of its cells.
-pub struct Branch { pub tube: Tube, pub at: f64, pub mouth: Option<Mouth>, neck: f64 }
+pub struct Branch { pub tube: Tube, pub at: f64, pub mouth: Option<Mouth>, neck: f64, sinuses: Vec<Sinus>, out: Vec<(usize, f64, f64)> }
+/// A hollow in the bone beside the nose behind a narrow hole: swallows the tones around its own.
+struct Sinus { gain: f64, damp: f64, soft: f64, p: f64 }
 impl Branch {
-    pub fn new(tube: Tube, at: f64, open: bool) -> Branch { Branch { tube, at, mouth: open.then(Mouth::default), neck: 0.0 } }
+    pub fn new(tube: Tube, at: f64, open: bool) -> Branch { Branch { tube, at, mouth: open.then(Mouth::default), neck: 0.0, sinuses: vec![], out: vec![] } }
+    /// Hole at `at` (m from the door) of this area and length into a hollow of this volume; `damp`: how fast its ringing dies (1/s).
+    pub fn sinus(&mut self, at: f64, area: f64, length: f64, volume: f64, damp: f64, dt: f64) {
+        // the air just outside both ends moves along
+        let l = length + 1.6 * (area / std::f64::consts::PI).sqrt();
+        self.sinuses.push(Sinus { gain: dt * area / (RHO * l), damp: 1.0 / (1.0 + dt * damp), soft: dt * RHO * C * C / volume, p: 0.0 });
+        self.out.push((self.tube.cell(at), 0.0, 0.0));
+    }
     /// Area of the way in from the main tube (m2), never wider than what it leads into on both sides.
     pub fn door(&mut self, area: f64, main: f64) { self.neck = area.min(self.tube.a[0]).min(0.6 * main); }
     /// Flow into the branch for the main tube's pressure at its cell.
     #[inline]
     pub fn step(&mut self, main: f64, dt: f64) {
         let t = &mut self.tube;
-        t.press(&[]);
+        t.press(&self.out);
+        for (s, o) in self.sinuses.iter_mut().zip(&mut self.out) {
+            o.2 = (o.2 + s.gain * (t.p[o.0] - s.p)) * s.damp;
+            s.p += s.soft * o.2;
+        }
         t.push();
         let n = t.n;
         // half a cell and the air that moves along on both sides of the door

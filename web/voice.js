@@ -39,7 +39,7 @@ async function ask() {
   try {
     const n = live ? 1200 : clamp(Math.ceil(speed * FS * .05), 12, 1200), every = live ? 6 : Math.max(1, Math.round(speed * FS / 90));
     while (plan.length && plan[0][0] <= made) Object.assign(wish, plan.shift()[1]), shown();
-    const q = id ? { id } : { voice, over: inBrowser ? 2 : 4 }, w = { ...wish }, more = {}; if (hush) { more.hush = 1; hush = false; } const asked = text; if (asked) { more.say = asked; text = null; }
+    const q = id ? { id } : { voice, over: inBrowser ? 2 : 4 }, w = { ...wish }, more = {}; if (hush) { more.hush = 1; hush = false; } const asked = text; if (asked) { Object.assign(more, asked); text = null; }
     if (talk) for (const k of ['on', 'shape', 'close']) delete w[k];
     const b = await link.voice({ ...q, wish: w, ...more, n, film: every });
     if (mine !== epoch) return;
@@ -51,7 +51,7 @@ async function ask() {
     quiet = wish.on || talk || top > 2e-3 ? 0 : quiet + n;
     if (live) { const a = ctx.createBufferSource(), c = ctx.createBuffer(1, n, FS); c.copyToChannel(m, 0); a.buffer = c; let t = heardFrom + made / FS; if (t < ctx.currentTime + .005) { heardFrom += ctx.currentTime + .05 - t; t = heardFrom + made / FS; } a.connect(dry); a.connect(conv); a.start(t); }
     made += n;
-  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch && /no sound|nothing to say|too long/.test(e.message)) { talk = false; note(e.message); } else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
+  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch && talk && !(state?.left > 0) && /^(no sound|nothing to say|too long|words to sing|a song needs|note |no note)/.test(e.message)) { talk = false; note(e.message); } else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
   clock(); ask(); // until there is enough ahead, however slow the picture is
 }
 const clock = () => { if (speed === 1 && ctx) now = clamp((ctx.currentTime - (ctx.outputLatency || 0) - heardFrom) * FS, 0, made); };
@@ -117,7 +117,9 @@ const CLOSES = ['M', 'N', 'L', 'R', 'V', 'Z', 'ZH', 'B', 'D', 'G', 'F', 'S', 'SH
 const shut = c => { if (!voice?.consonants?.[c]) return; const go = wish.on; if (!go) speak(true); else clearTimeout(after); wish.close = c; closes(); }, open = c => { if (wish.close !== c) return; wish.close = null; closes(); clearTimeout(after); if (!keep && !held.size) after = setTimeout(() => speak(false), 260); };
 const closes = () => document.querySelectorAll('#closes button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === wish.close)));
 for (const c of CLOSES) { const b = document.createElement('button'); b.textContent = c; b.setAttribute('aria-pressed', 'false'); $('#closes').append(b); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); shut(c); }; b.onpointerup = b.onpointercancel = () => open(c); b.onkeydown = e => { if (e.key === 'Enter' && !e.repeat) shut(c); }; b.onkeyup = e => { if (e.key === 'Enter') open(c); }; b.onblur = () => open(c); }
-const say = t => { speak(false); held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); note(''); if (!t.trim()) return; if (speed === 1) sound(); quiet = 0; hush = false; at = null; text = t; talk = true; };
+const say = (t, song) => { speak(false); held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); note(''); if (!song && !t.trim()) return; if (speed === 1) sound(); quiet = 0; hush = false; at = null; text = song ? { sing: song, words: t } : { say: t }; talk = true; };
+$('#songs').onsubmit = e => { e.preventDefault(); const s = songs[+$('#song').value]; if (s) say($('#lyrics').value, s.data); };
+$('#hush').onclick = () => { held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); speak(false); };
 $('#words').onsubmit = e => { e.preventDefault(); say($('#text').value); };
 document.querySelectorAll('[data-words]').forEach(b => b.onclick = () => { $('#text').value = b.dataset.words; say(b.dataset.words); });
 addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select, [type=text]')) return; const l = e.code.replace('Key', ''); if (KEYS[l]) { if (!e.repeat) shut(l); e.preventDefault(); } else if (LETTERS.includes(l)) { if (!e.repeat) down(l); e.preventDefault(); } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.target.matches('input, canvas')) { wish.pitch = clamp(wish.pitch * 2 ** ((e.key === 'ArrowUp' ? 1 : -1) / 12), ...KNOBS[0].range()); shown(); e.preventDefault(); } });
@@ -157,13 +159,14 @@ document.querySelectorAll('#looks button').forEach(b => b.onclick = () => { body
 document.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { if (body) body.show[i.dataset.s] = i.checked; });
 for (const [t, v] of [['Real time', 1], ['1/20', 1 / 20], ['1/100', 1 / 100], ['1/500', 1 / 500], ['1/2000', 1 / 2000]]) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', String(v === 1)); $('#speeds').append(b); b.onclick = () => { press($('#speeds'), b); speed = v; if (v === 1) { now = made; if (ctx) heardFrom = ctx.currentTime + .08 - made / FS; note(''); } else note('Slow motion is silent. Hold a vowel, use “Keep sounding” or let it say a word to see it at work.'); }; }
 $('#vol').oninput = volume; $('#room').onchange = () => { sound(); room(); };
-let rooms = [];
+let rooms = [], songs = [];
 function choose(i) { voice = voices[i].data; restart(); Object.assign(wish, { on: false, pitch: voice.pitch, push: voice.push, gap: voice.gap ?? 0, body: voice.body ?? .25 }); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); body?.setup(voice); shown(); first(); }
 // one still picture before anybody speaks
 async function first() { const mine = epoch; try { const b = await link.voice({ voice, over: 2, wish: { shape: { A: 1 }, on: false }, n: 4800, film: 4800 }), h = new DataView(b).getUint32(0, true), s = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, h))), x = new Float32Array(b, Math.ceil((4 + h) / 4) * 4); if (mine === epoch && !film.length) film.push({ at: 0, s, x: x.subarray(3 * 4800) }); } catch (e) { note(String(e.message || e)); } }
 (async () => {
   try {
-    [voices, rooms] = await Promise.all([link.voices(), link.environments()]);
+    [voices, rooms, songs] = await Promise.all([link.voices(), link.environments(), link.songs()]);
+    $('#song').innerHTML = songs.map((s, i) => `<option value="${i}">${s.data.title ?? s.name}</option>`).join('');
     $('#who').innerHTML = voices.map((v, i) => `<option value="${i}">${v.data.title ?? v.name}</option>`).join(''); $('#who').onchange = e => choose(+e.target.value);
     $('#room').innerHTML = '<option value="0">None: the mouth alone</option>' + rooms.map((r, i) => `<option value="${i + 1}">${r.data.title ?? r.name}</option>`).join('');
     choose(0); const b = $('#looks button'); press($('#looks'), b); body?.look('head'); requestAnimationFrame(frame);

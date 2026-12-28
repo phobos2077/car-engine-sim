@@ -10,6 +10,7 @@ const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastbac
 const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
 const GUNS: &[(&str, &str)] = inside!("guns": "shotgun" "revolver" "m16");
 const VOICES: &[(&str, &str)] = inside!("voices": "man" "woman");
+const SONGS: &[(&str, &str)] = inside!("songs": "anthem_russia");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");
 
 pub const PAGES: &[(&str, &str)] = &[
@@ -24,7 +25,7 @@ pub fn page(name: &str) -> Option<&'static str> {
     PAGES.iter().find(|p| p.0 == name).map(|p| p.1)
 }
 pub fn built_in(kind: &str) -> &'static [(&'static str, &'static str)] {
-    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, "voices" => VOICES, _ => SCENARIOS }
+    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, "voices" => VOICES, "songs" => SONGS, _ => SCENARIOS }
 }
 
 /// `name`: JSON text, a path ending in .json, or a name in the own folder or in the program.

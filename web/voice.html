@@ -25,7 +25,7 @@ button, select { font: inherit; color: var(--ink); background: #22262a; border: 
 button { cursor: pointer; } button:hover { border-color: var(--hot); } button[aria-pressed=true] { background: #4b3320; border-color: var(--hot); }
 #vowels { display: flex; gap: 8px; } #vowels button { font-size: 20px; font-weight: 600; min-width: 56px; min-height: 48px; touch-action: none; user-select: none; }
 #closes { display: flex; flex-wrap: wrap; gap: 5px; } #closes button { min-width: 40px; font-weight: 600; touch-action: none; user-select: none; }
-#text { font: inherit; color: var(--ink); background: #101213; border: 1px solid #40464a; border-radius: 6px; padding: 5px 10px; min-height: 32px; width: min(320px, 100%); }
+#text, #lyrics { font: inherit; color: var(--ink); background: #101213; border: 1px solid #40464a; border-radius: 6px; padding: 5px 10px; min-height: 32px; width: min(320px, 100%); }
 #said { left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 20px; font-weight: 600; letter-spacing: .08em; } #said:empty { display: none; }
 :focus-visible { outline: 2px solid var(--hot); outline-offset: 2px; }
 .seg { display: flex; flex-wrap: wrap; } .seg button { border-radius: 0; margin-left: -1px; } .seg button:first-child { border-radius: 6px 0 0 6px; margin: 0; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg button[aria-pressed=true] { position: relative; }
@@ -76,6 +76,7 @@ a { color: #ffb27a; }
     <button data-say="A O U E I">A, O, U, E, I</button><button data-say="AOUEI">A-O-U-E-I in one breath</button><button data-say="siren">Slide up and down</button><button data-say="tune">A little tune</button></div>
   <div class="bar"><div id="closes" role="group" aria-label="Consonants, hold to close the mouth, let go to open it"></div></div>
   <form class="bar" id="words"><label class="c" for="text">Words</label><input type="text" id="text" maxlength="200" value="MAMA PAPA LIMONADA" autocomplete="off" spellcheck="false" aria-describedby="how"><button>Say it</button><button type="button" data-words="MAMA">Mama</button><button type="button" data-words="ZIMA">Zima</button><button type="button" data-words="SASHA SHLA PO SHOSSE">Sasha shla po shosse</button><span class="soft" id="how">Latin or Russian letters, written as they sound: SH, ZH, X as in “loch”.</span></form>
+  <form class="bar" id="songs"><label class="c">Song <select id="song"></select></label><input type="text" id="lyrics" maxlength="6000" autocomplete="off" spellcheck="false" aria-label="Words of the song" placeholder="Words of the song; empty: la la la"><button>Sing</button><button type="button" id="hush">Stop</button><span class="soft">One syllable for every note. More verses start the melody again.</span></form>
   <div class="bar"><div class="seg" id="speeds" role="group" aria-label="Speed"></div><label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".8"></label><button id="save" title="Saves what the voice did last, as a 48 kHz WAV without the room">Export WAV</button><span class="soft" id="hint">Hold a letter button, or its key. Arrow keys up and down: pitch.</span></div>
 </footer>
 <script type="module" src="web/voice.js"></script>

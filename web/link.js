@@ -18,6 +18,7 @@ class Program {
   async guns() { return (await fetch('api/guns')).json(); }
   async place(q) { const r = await fetch('api/place', { method: 'POST', body: JSON.stringify(q) }); if (!r.ok) throw Error(await r.text()); return r.arrayBuffer(); }
   async voices() { return (await fetch('api/voices')).json(); }
+  async songs() { return (await fetch('api/songs')).json(); }
   async voice(q) { const r = await fetch('api/voice', { method: 'POST', body: JSON.stringify(q) }); if (!r.ok) throw Error(await r.text()); return r.arrayBuffer(); }
   async responses(engine, pos, ground, place) { const r = await fetch(`api/live/${this.id}/responses/${pos.join(',')}/${ground}/${place}`); if (!r.ok) throw Error(await r.text()); return r.arrayBuffer(); }
 }
@@ -28,6 +29,7 @@ class Browser {
   async environments() { return (await fetch(new URL('environments.json', import.meta.url))).json(); }
   async guns() { return (await fetch(new URL('guns.json', import.meta.url))).json(); }
   async voices() { return (await fetch(new URL('voices.json', import.meta.url))).json(); }
+  async songs() { return (await fetch(new URL('songs.json', import.meta.url))).json(); }
   async start(engine, onBytes, onLost) { this.w?.terminate(); const w = this.w = this.worker(m => { if (w !== this.w) return; if (m.bytes) onBytes(m.bytes); if (m.failed) { console.error(m.failed); onLost('The calculation stopped. '); } }); w.postMessage({ change: engine }); }
   async control(w) { this.w?.postMessage({ control: w }); }
   async change(engine) { this.w?.postMessage({ change: engine }); }

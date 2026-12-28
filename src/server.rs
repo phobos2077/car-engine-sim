@@ -148,6 +148,7 @@ fn handle(mut s: TcpStream, jobs: &Jobs, running: &Running, port: u16) -> std::i
         ("GET", ["api", "environments"]) => json(&mut s, list("environments")),
         ("GET", ["api", "guns"]) => json(&mut s, list("guns")),
         ("GET", ["api", "voices"]) => json(&mut s, list("voices")),
+        ("GET", ["api", "songs"]) => json(&mut s, list("songs")),
         ("POST", ["api", "voice"]) => {
             let Ok(q) = Json::parse(&String::from_utf8_lossy(&body)) else { return send(&mut s, "400 Bad Request", "text/plain", b"question expected") };
             match std::panic::catch_unwind(|| crate::voice::answer(&q)) {
