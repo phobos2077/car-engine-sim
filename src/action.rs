@@ -62,7 +62,7 @@ pub fn cycle(g: &Gun, j: &Json, s: &Shot) -> Cycle {
         if back && !done[2] && x < 0.075 && v < 0.0 { done[2] = true; hit(t, 0.05 * -v, 3e-4, false, 0.5); v *= 0.96; }
         if x <= 0.0 && v < 0.0 {
             // home; the loose weights in the buffer keep it there
-            hit(t, mass * -v, 3e-4, false, 1.0);
+            hit(t, mass * -v, 2.2e-4, false, 1.0);
             hit(t + 1.1e-3, mass * -v * 0.25, 4e-4, true, 1.0);
             c.home = t;
             c.path.push(0.0);

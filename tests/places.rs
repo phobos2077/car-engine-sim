@@ -215,3 +215,23 @@ fn odd_loads_never_hang() {
     assert!(s.stuck && s.speed == 0.0 && s.blast.iter().all(|v| v.is_finite()));
     assert!(t.elapsed().as_secs_f64() < 20.0, "{:?}", t.elapsed());
 }
+
+/// A hammer on steel clicks: energy high up, over within milliseconds, no single tone that rings like a pot.
+#[test]
+fn hammer_clicks_like_steel() {
+    let e = files::all("environments").into_iter().find(|(n, _)| n == "open").unwrap().1;
+    for (name, gun) in files::all("guns") {
+        let h = gun.nums("head");
+        let x = ask(&e, "gun", &format!(",\"fired\":0,\"gun\":{},\"from\":[0,1.5,0],\"ear\":[{},{},{}]", gun.text(), h[0], 1.5 + h[1], h[2])).unwrap().1.swap_remove(0);
+        let x: Vec<f64> = x.iter().map(|v| *v as f64).collect();
+        let i = (0..x.len()).max_by(|a, b| x[*a].abs().total_cmp(&x[*b].abs())).unwrap();
+        let sum = |a: usize, b: usize| x[a..b].iter().map(|v| v * v).sum::<f64>() / (b - a) as f64;
+        // mean frequency from the slope of the wave
+        let (a, b) = x[i - 100..i + 400].windows(2).fold((0.0, 0.0), |s, w| (s.0 + w[1] * w[1], s.1 + (w[1] - w[0]).powi(2)));
+        let mid = (b / a).sqrt().min(2.0) / 2.0;
+        let mid = mid.asin() * 48e3 / std::f64::consts::PI;
+        let fall = 10.0 * (sum(i, i + 96) / sum(i + 960, i + 1440)).log10();
+        println!("{name}: {mid:.0} Hz, {fall:.0} dB down after 20 ms");
+        assert!((6e3..15e3).contains(&mid) && fall > 30.0, "{name}: {mid:.0} Hz, {fall:.0} dB");
+    }
+}

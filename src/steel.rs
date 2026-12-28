@@ -146,7 +146,8 @@ fn stretching(p: &[Piece]) -> Vec<Tone> {
     for (i, e) in p.iter().enumerate() {
         for (r, q, s, t) in [(0, 0, 1.0, 2.0), (0, 1, -1.0, 1.0), (1, 0, -1.0, 1.0), (1, 1, 1.0, 2.0)] { k[i + r][i + q] += s * e.pull / e.l; m[i + r][i + q] += t * e.m * e.l / 6.0; }
     }
-    eigen(k, m).into_iter().filter(|e| e.0 > (TAU * 40.0).powi(2) && e.0 < (TAU * 20e3).powi(2)).map(|(w2, at)| {
+    eigen(k, m).into_iter().filter(|e| e.0 > (TAU * 40.0).powi(2) && e.0 < (TAU * 9e3).powi(2)).map(|(w2, at)| {
+        // (above that the gun is no rod any more: the blow stays in the solid parts, see `tin`)
         // the end faces push air, and the sides swell a little (Poisson)
         let w = w2.sqrt();
         let face = p[n - 2].air * at[n - 1].abs() + p[0].air * at[0].abs();
@@ -180,7 +181,9 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, knocks: &[Knock], secs: f64, fired: boo
     let l = p[0].l;
     let hold = j.f_or("damping", 0.012);
     let mut sets = [bending(&p, false), bending(&p, true), stretching(&p)];
-    for t in sets.iter_mut().flatten() { t.z = (hold * (0.7 + 0.6 * r.uni()) + 6.0 / t.w).min(0.2); }
+    // hands, screws and joints swallow the slow swings: a gun that is held does not ring like a rod that hangs on a string
+    let hand = j.f_or("hand", 0.09);
+    for t in sets.iter_mut().flatten() { t.z = (hold * (0.7 + 0.6 * r.uni()) + 6.0 / t.w + hand / (1.0 + (t.w / TAU / 3500.0).powi(2))).min(0.3); }
     let tones: Vec<f64> = { let mut v: Vec<f64> = sets[0].iter().chain(&sets[1]).map(|t| t.w / TAU).collect(); v.sort_by(f64::total_cmp); v };
     // place on the beam -> node and share
     let find = |z: f64| { let q = (z / l).clamp(0.0, N as f64 - 1e-6); (q as usize, q.fract()) };
@@ -213,28 +216,42 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, knocks: &[Knock], secs: f64, fired: boo
 
     // loose parts: top lever, triggers, the second lock, the fore-end latch
     // (`loose` in kg, 0 = everything tight)
-    let (tight, lm, lf) = (j.f_or("loose", 0.05) < 1e-3, j.f_or("loose", 0.05).max(1e-3), 1400.0);
+    let (tight, lm, lf) = (j.f_or("loose", 0.05) < 1e-3, j.f_or("loose", 0.05).max(1e-3), 1900.0);
     // for a look at one source at a time
     let only = j.at("only").and_then(|v| v.str()).unwrap_or("").to_string();
     let k_of = |n: &str| if only.is_empty() || only == n { 1.0 } else { 0.0 };
     let (k_bend, k_pull, k_wall, k_back, k_loose) = (k_of("bend"), k_of("pull"), k_of("wall"), k_of("back"), if tight { 0.0 } else { k_of("loose") });
-    let mut tin: Vec<Tone> = (0..22).map(|i| {
-        let f = lf * (11e3f64 / lf).powf((i as f64 + 0.8 * r.uni()) / 22.0);
-        // together about 6 cm2 of moving metal
+    // Hammer, frame, bolt, cylinder: small solid pieces with many tones close together from about 2 to 20 kHz. Pressed against each
+    // other they die within a millisecond or two; a few pins and springs ring on softly.
+    const TONES: usize = 120;
+    let mut tin: Vec<Tone> = (0..TONES).map(|i| {
+        let f = lf + (20e3 - lf) * ((i as f64 + r.uni()) / TONES as f64).powf(0.8);
         let sz = 0.007;
-        Tone { w: TAU * f, z: 0.006 + 0.012 * r.uni(), g: RHO * sz * sz * (0.5 + r.uni()) / (1.0 + (TAU * f / C * sz).powi(2)).sqrt() / (2.0 * lm).sqrt(), at: vec![r.gauss() / (2.0 * lm).sqrt(), r.gauss() / (2.0 * lm).sqrt()], slope: vec![], q: 0.0, v: 0.0 }
+        let free = i % 3 == 1;
+        let last = if free { 0.016 * (0.5 + r.uni()) } else { 0.0011 * (0.6 + r.uni()) };
+        let k = if free { 0.035 } else { 1.0 } * (0.5 + r.uni()) * (22.0 / TONES as f64).sqrt() * 1.5;
+        Tone { w: TAU * f, z: (1.0 / (last * TAU * f)).min(0.3), g: RHO * sz * sz * k / (1.0 + (TAU * f / C * sz).powi(2)).sqrt() / (2.0 * lm).sqrt(), at: vec![r.gauss() / (2.0 * lm).sqrt(), r.gauss() / (2.0 * lm).sqrt()], slope: vec![], q: 0.0, v: 0.0 }
     }).collect();
     let mut lo = [[0.0f64; 2]; 3];
 
-    // the hammer: energy and mass, a blow of about 0.1 ms, softer on a fresh primer than on a spent one
+    // The hammer. Steel on steel touches for about 0.04 ms (Hertz), a soft fresh primer gives way for longer. The faces never meet flat:
+    // corners touch one after the other, then it bounces, ever lower and faster.
     let (hm, he) = (j.f_or("hammer", 0.038), j.f_or("hammer_energy", 0.4));
     let hv = (2.0 * he / hm).sqrt();
-    let long = if fired { 1.8e-4 } else { 1.1e-4 };
-    let hit = |t: f64| -> f64 {
-        let q = t - s.lock;
-        let one = |q: f64, k: f64| if q > 0.0 && q < long { k * hm * hv * PI / (2.0 * long) * (PI * q / long).sin() } else { 0.0 };
-        one(q, 1.35) + one(q - 1.9e-3, 0.3) + one(q - 3.0e-3, 0.1)
-    };
+    let long = if fired { 1.8e-4 } else { 4e-5 };
+    let mut blows = vec![(s.lock, if fired { 1.35 } else { 0.7 }, long)];
+    if !fired {
+        for (dt, k) in [(6e-5, 0.35), (1.5e-4, 0.25)] { blows.push((s.lock + dt * (0.8 + 0.4 * r.uni()), k, 3.5e-5)); }
+    }
+    let (mut at, mut gap, mut k) = (s.lock, 1.3e-3, 0.42);
+    while k > 0.03 {
+        at += gap * (0.8 + 0.4 * r.uni());
+        blows.push((at, k, 4.5e-5));
+        blows.push((at + 7e-5, k * 0.5, 3.5e-5));
+        gap *= 0.62;
+        k *= 0.6;
+    }
+    let hit = |t: f64| -> f64 { blows.iter().map(|&(a, k, long)| { let q = t - a; if q > 0.0 && q < long { k * hm * hv * PI / (2.0 * long) * (PI * q / long).sin() } else { 0.0 } }).sum() };
     // sear and trigger let go
     let snap = |t: f64| if t < 5e-5 { 14.0 * (PI * t / 5e-5).sin() } else { 0.0 };
 
@@ -319,7 +336,7 @@ pub fn ring(g: &Gun, j: &Json, s: &Shot, knocks: &[Knock], secs: f64, fired: boo
             o[0] += o[1] * dt;
         }
         for m in tin.iter_mut() {
-            m.v += (0.06 * (h + 2.0 * k) + 0.02 * fore + 0.015 * rear) * m.at[0] * dt;
+            m.v += (if fired { 0.06 } else { 0.25 } * h + 0.3 * k + 0.05 * fore + 0.02 * rear) * m.at[0] * dt;
             let c = -2.0 * m.z * m.w * m.v - m.w * m.w * m.q;
             m.v += c * dt;
             m.q += m.v * dt;

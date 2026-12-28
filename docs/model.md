@@ -166,11 +166,12 @@ Times count from the moment the sear lets the hammer go; the primer follows afte
 | Bending | stock, action and barrels as a free beam of 30 pieces (Timoshenko), up and sideways; sound of a swinging rod in air |
 | Stretching | the same beam lengthwise |
 | Walls | the barrel goes oval, 8 shapes along its length |
-| What drives it | hammer (0.4 J, three bounces), breech pressure above the middle of the gun, the charge in a bent bore, gas in a bent and oval pipe, the wad scraping over a rough skin |
+| What drives it | hammer (0.4 J; steel on steel touches for 0.04 ms, corners one after the other, then ever lower bounces; softer on a fresh primer), breech pressure above the middle of the gun, the charge in a bent bore, gas in a bent and oval pipe, the wad scraping over a rough skin |
 | Recoil | the whole gun thrown back, as a dipole |
-| Loose parts | three small masses with play that hit their stops and ring (triggers, lever, second lock, latch) |
+| Solid parts | hammer, frame, bolt, triggers: 120 tones close together from 2 to 20 kHz that die within 1 to 2 ms, every third (pins, springs) rings on softly; driven by the hammer, the bolt, and three small masses with play that hit their stops |
+| Hands | hold the gun: slow swings are damped strongly (`hand`) |
 
-At 1 m from a shot: metal 119 dB, jet 150 dB, blast 165 dB beside the muzzle. Loose parts are the loudest metal, then recoil and bending. Falling on an empty shell the hammer gives 108 dB. Bore roughness of 6 thousandths of a millimetre changes the total by less than 1 dB, 30 thousandths by about 2 dB; bend and ovality by less than 1 dB.
+At 1 m from a shotgun's shot: metal 114 dB, jet 150 dB, blast 165 dB beside the muzzle. The hammer on an empty shell gives about 110 dB. Compared with recordings of a pistol fired empty: centre of the energy near 10 kHz in both, 20 dB down after 3 to 5 ms (recordings 4 to 11 ms). Bore roughness, bend and ovality at normal values change the metal's sound by less than about 1 dB.
 
 Chosen, not derived: burning speed and starting room (set for the pressure and speed of ordinary 00 buck), `flash`, share of the jet that becomes noise, damping of the metal, length of the hammer's blow, mass, play and tones of the loose parts. No measurement of a real gun's metal was at hand to check these. Not in it: the primer's own crack, the wad's flight, the shadow of the shooter's head and body.
 
