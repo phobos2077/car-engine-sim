@@ -68,6 +68,8 @@ impl Place {
     fn gain(&self, i: usize, q: (f64, usize, usize)) -> [f64; 2] {
         [&self.low, &self.high].map(|w| w[2 * i].powi(q.1 as i32) * w[2 * i + 1].powi(q.2 as i32))
     }
+    /// how soon echoes blur into each other (s): walls and many things do it fast
+    fn blend(&self) -> f64 { if self.closed() > 0 { 0.07 } else { 0.12 } }
     fn closed(&self) -> usize { (0..6).filter(|&i| i != 2 && self.low[i] != 0.0).count() }
     /// Where the straight line from `ear` to an image behind the walls leaves the place: the last wall that was met.
     fn wall(&self, ear: V, to: V) -> V {
@@ -90,13 +92,16 @@ fn turn(cos: f64) -> u8 { 1 + ((cos.clamp(-1.0, 1.0) + 1.0) / 2.0 * (TURNS - 1) 
 /// What the page lights up: time, strength, last place it came from, bounces (0 = direct, 9 = a small thing).
 struct Mark { t: f64, g: f64, via: V, n: usize }
 
+/// Length of a hit that is a pulse.
+const NONE: i32 = -999;
+
 /// All arrivals as sound: sorted by length of the shock and way through the air, every kind folded with its wave at once.
 /// `with`: spectrum the pulses are folded with. `gun`: they are its blast, another one in every direction and distance.
 fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>, gun: Option<&Shot>) -> Vec<f64> {
     let (fs, m) = (FS * up as f64, n.next_power_of_two());
     let mut kinds: BTreeMap<(i32, i32, u8), Vec<(&Hit, f64)>> = BTreeMap::new();
     for h in hits.iter().filter(|h| h.t >= 0.0 && ((h.t * fs) as usize) + 1 < n) {
-        let a = if h.long > 0.0 { ((h.long / 1e-4).log2()).round() as i32 } else { -99 };
+        let a = if h.long > 0.0 { (3.0 * (h.long / 1e-4).log2()).round() as i32 } else { NONE };
         // shared between the two nearest ways, so that nothing changes in steps while the echo grows older
         let w = h.way.max(1.0).log2() / 1.5;
         for (b, k) in [(w.floor(), 1.0 - w.fract()), (w.floor() + 1.0, w.fract())] {
@@ -119,8 +124,8 @@ fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>
             fft(&mut x, &mut y);
             (x, y)
         });
-        let wave = if blast.is_some() { blast } else { (a > -99).then(|| {
-            let long = 1e-4 * 2f64.powi(a);
+        let wave = if blast.is_some() { blast } else { (a > NONE).then(|| {
+            let long = 1e-4 * 2f64.powf(a as f64 / 3.0);
             let (mut x, mut y) = (vec![0.0; m], vec![0.0; m]);
             // mean of 1 - 2 t / T over every sample
             let p = |t: f64| { let t = t.clamp(0.0, long); t - t * t / long };
@@ -197,10 +202,8 @@ fn from_point(p: &Place, src: V, ear: V, grounded: bool, secs: f64, reach: f64, 
         let (t, g) = ((a + b) / C, s.size / 2.0 / a / b * s.back);
         if t > secs { continue; }
         marks.push(Mark { t, g, via: s.pos, n: 9 });
-        for _ in 0..parts {
-            let v = g * r.gauss() / (parts as f64).sqrt();
-            hits.push(Hit { turn: turn((s.pos[2] - src[2]) / a), t: t + r.uni() * 2.0 * s.size / C, g: [v * 0.5, v], long: 0.0, way: a + b });
-        }
+        let one = Hit { turn: turn((s.pos[2] - src[2]) / a), t, g: [g * 0.5, g], long: 0.0, way: a + b };
+        scatter(&mut hits, one, s.size, parts, if reach > 100.0 { p.blend() } else { 0.0 }, &mut r);
     }
     images.sort_by(|a, b| (b.1.abs() / dist(b.0, ear)).total_cmp(&(a.1.abs() / dist(a.0, ear))));
     images.truncate(48);
@@ -310,6 +313,20 @@ fn from_bullet(p: &Place, u: &Bullet, x0: f64, h: f64, ear: V, zero: f64, marks:
     (hits, images)
 }
 
+/// What a rough thing throws back: `parts` pieces over its own depth. The longer an echo has been under way, the more of it has met
+/// other things in between and arrives late, blurred and duller, for each of them keeps a part: after `blend` s that is two thirds
+/// (0 = never).
+fn scatter(hits: &mut Vec<Hit>, h: Hit, size: f64, parts: usize, blend: f64, r: &mut Rng) {
+    let late = if blend > 0.0 { 1.0 - (-h.t / blend).exp() } else { 0.0 };
+    let mut add = |n: usize, share: f64, after: &mut dyn FnMut(&mut Rng) -> f64, far: f64| for _ in 0..n {
+        let k = (share / n as f64).sqrt() * r.gauss();
+        let wait = after(r);
+        hits.push(Hit { t: h.t + wait, g: [h.g[0] * k * (-far * wait / 0.25).exp(), h.g[1] * k * (-far * wait / 0.12).exp()], way: h.way + far * wait * C, ..h });
+    };
+    add(parts, 1.0 - late, &mut |r| r.uni() * 2.0 * size / C, 0.0);
+    if late > 0.0 { add(if h.long > 0.0 { 200 } else { 36 }, late, &mut |r| -(0.012 + 0.16 * h.t.min(0.6)) * r.uni().max(1e-9).ln(), 1.0); }
+}
+
 /// Shocks of the pellets while they are faster than sound: at an ear before the gun, and thrown back by what stands along their way.
 fn from_pellets(p: &Place, g: &Gun, j: &Json, s: &Shot, src: V, ear: V, marks: &mut Vec<Mark>) -> Vec<Hit> {
     let (mut hits, mut r) = (vec![], Rng::new(31));
@@ -335,7 +352,8 @@ fn from_pellets(p: &Place, g: &Gun, j: &Json, s: &Shot, src: V, ear: V, marks: &
         for q in &p.things {
             let Some((t, b, w)) = way(q.pos, a) else { continue };
             let ((pk, long), d) = (u.shock(b), dist(q.pos, ear).max(0.8));
-            for _ in 0..6 { hits.push(Hit { turn: 0, t: t + d / C + r.uni() * 2.0 * q.size / C, g: [pk * w * q.size / 2.0 / d * q.back * r.gauss() / 6f64.sqrt(); 2], long: long.max(0.15 * q.size / C), way: b + d }); }
+            let one = Hit { turn: 0, t: t + d / C, g: [pk * w * q.size / 2.0 / d * q.back; 2], long: long.max(0.15 * q.size / C), way: b + d };
+            scatter(&mut hits, one, q.size, 6, p.blend(), &mut r);
         }
     }
     hits

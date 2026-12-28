@@ -235,3 +235,16 @@ fn hammer_clicks_like_steel() {
         assert!((6e3..15e3).contains(&mid) && fall > 30.0, "{name}: {mid:.0} Hz, {fall:.0} dB");
     }
 }
+
+/// Late echoes are a wash, not single cracks: the level hardly jumps from one 2 ms piece to the next, also behind a fast bullet.
+#[test]
+fn tails_do_not_crackle() {
+    let gun = files::load("guns", "m16").unwrap();
+    for t in TAKES.iter().filter(|t| t.name == "street" || t.name == "desert") {
+        let x = take(&gun, t, 103.0).unwrap();
+        let level: Vec<f64> = x[9600..43_200].chunks(96).map(|c| 10.0 * (c.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum::<f64>() + 1e-14).log10()).collect();
+        let jump = (level.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / level.len() as f64 / 2.0).sqrt();
+        println!("{}: {jump:.1} dB", t.name);
+        assert!(jump < 2.2, "{} {jump:.1}", t.name);
+    }
+}

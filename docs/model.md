@@ -154,6 +154,7 @@ One gas flow from the breech to 1.1 m beyond the muzzle: layers of gas that move
 | Way to the ear | fronts steepen and waves grow longer with their own pressure (weak shocks), then the mirror images, bushes and fronts of the place, each with the blast of its direction |
 | Jet | noise of the outflowing gas (1 / 300 of its power) |
 | Pellets | their shocks while faster than sound (a few metres for buckshot) |
+| Late echoes | what bushes, ledges and posts throw back meets more things on its way: the later, the larger the share that arrives blurred and duller (time constant 0.07 s in a street, 0.12 s in the open, chosen by the ear's complaint about crackling, not measured) |
 
 Sawn-off 12 gauge, 305 mm, 34.5 g: 70 MPa, 356 m/s, 13 MPa behind the charge as it leaves; 159 dB at the shooter's ear, 165 beside the muzzle at 1 m, 142 at 10 m. Long barrel (660 mm): about 400 m/s and 4 dB quieter. Tone against recordings of shotguns: within about 5 dB from 60 Hz to 16 kHz; recordings are far more evened out in loudness.
 
