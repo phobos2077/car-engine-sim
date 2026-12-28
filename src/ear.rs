@@ -28,10 +28,11 @@ fn phon(b: usize, spl: f64) -> f64 {
 /// `x`: ears in Pa at 48 kHz. The loudest band plays at `target` phon, `range` is the share of the range of loudness that stays.
 /// Both ears get the same change, so directions stay.
 pub fn heard(x: &[Vec<f32>], target: f64, range: f64) -> Vec<Vec<f32>> {
-    heard_after(x, target, range, 0.06)
+    heard_after(x, target, range, 0.06, false)
 }
 /// `release` (s): how fast the ear lets go of a loud moment. Echoes behind a very short crack need less than the running engine.
-pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64) -> Vec<Vec<f32>> {
+/// `never_up`: what is quieter than `target` in life stays as quiet.
+pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64, never_up: bool) -> Vec<Vec<f32>> {
     let len = x[0].len();
     let win: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (TAU * i as f64 / N as f64).cos()).collect();
     let frames = len / HOP + 5;
@@ -68,6 +69,7 @@ pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64) -> Vec
     let mut tops: Vec<f64> = loud.iter().map(|l| l.iter().fold(0.0, |a: f64, &v| a.max(v))).collect();
     tops.sort_by(f64::total_cmp);
     let top = tops[((tops.len() - 1) as f64 * 0.995) as usize];
+    let target = if never_up { target.min(top) } else { target };
     let gains: Vec<Vec<f64>> = levels.iter().zip(&loud).map(|(l, p)| {
         let g: [f64; 29] = std::array::from_fn(|b| (level(b, (target + (p[b] - top) * range).clamp(0.0, 120.0)) - l[b]).clamp(-90.0, 20.0));
         (0..=N / 2).map(|k| {

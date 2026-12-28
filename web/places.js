@@ -143,7 +143,7 @@ let ctx, gain, playing = null;
 function stopSound() { if (playing) { playing.node.onended = null; playing.node.stop(); playing = null; } }
 async function listen(which) {
   if (!got) return; ctx ??= new AudioContext({ sampleRate: RATE }); if (!gain) { gain = ctx.createGain(); gain.connect(ctx.destination); } gain.gain.value = +$('vol').value; await ctx.resume(); stopSound();
-  const x = got[which], b = ctx.createBuffer(1, x.length + 4800, RATE), o = b.getChannelData(0), k = .9 / got.loudest; for (let i = 0; i < x.length; i++) o[i] = x[i] * k;
+  const x = got[which], b = ctx.createBuffer(1, x.length + 4800, RATE), o = b.getChannelData(0), k = .9 / got.loudest * 10 ** (-.45 * Math.max(0, 145 - got.peak) / 20); for (let i = 0; i < x.length; i++) o[i] = x[i] * k;
   const node = ctx.createBufferSource(); node.buffer = b; node.connect(gain); const at = ctx.currentTime + .05; node.start(at); playing = { node, at, back: t, run }; node.onended = () => { playing = null; };
 }
 

@@ -67,7 +67,7 @@ fn shock_only_above_the_speed_of_sound() {
     // Whitham at 3 m, a little rounded by 48 kHz
     let p = top(&x[1]).1 as f64;
     assert!(p > 0.6 * h.f("bullet.peak") && p < 1.3 * h.f("bullet.peak"), "{p} Pa");
-    assert!(top(&ask(&e, "revolver", "").unwrap().1[1]).1 < 10.0);
+    assert!(top(&ask(&e, "revolver", "").unwrap().1[1]).1 < 1.0, "a slow bullet only hisses: below 94 dB at 3 m");
 }
 
 /// A faster blow is louder, soft earth quieter than asphalt.

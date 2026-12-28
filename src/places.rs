@@ -202,12 +202,16 @@ impl Bullet {
     fn wake(&self, b: f64, secs: f64, r: &mut Rng) -> (Vec<f64>, f64) {
         const N: usize = 512;
         let (m, hop) = (self.v / C, N / 4);
-        // power lost to drag; of that about 1 in 1000 becomes noise at the speed of sound, faster more
         let t = [(0.7, 0.20), (0.95, 0.30), (1.1, 0.42), (1.5, 0.38), (2.8, 0.29)];
         let i = t.partition_point(|p| p.0 < m).clamp(1, 4);
         let cd = t[i - 1].1 + (t[i].1 - t[i - 1].1) * ((m - t[i - 1].0) / (t[i].0 - t[i - 1].0)).clamp(0.0, 1.0);
         let area = PI / 4.0 * self.d * self.d;
-        let p2 = 0.5 * 1.2 * self.v.powi(3) * area * cd * (1e-3 * m.powi(3)).min(5e-3) * 1.2 * C / (4.0 * PI);
+        // mean square pressure at 1 m. Slower than sound: the force of the air trembles by about 1 % of its greatest value and
+        // radiates as a dipole (Curle), 6th power of the speed. Faster: about 1 in 1000 of the power lost to drag, or more
+        let slow = (0.01 * 0.5 * 1.2 * self.v.powi(2) * area * TAU * 0.1 * self.v / self.d / (4.0 * PI * C)).powi(2);
+        let fast = 0.5 * 1.2 * self.v.powi(3) * area * cd * (1e-3 * m.powi(3)).min(5e-3) * 1.2 * C / (4.0 * PI);
+        let mix = ((m - 0.8) / 0.25).clamp(0.0, 1.0);
+        let p2 = slow.powf(1.0 - mix) * fast.powf(mix);
         let step = (150f64 / 0.01).ln() / 1500.0;
         let xs: Vec<f64> = (0..3000).map(|i| { let k = i as f64 - 1499.5; k.signum() * 0.01 * ((k.abs() - 0.5) * step).exp() }).collect();
         let first = xs.iter().map(|x| x / self.v + x.hypot(b) / C).fold(1e9, f64::min).max(if m < 1.0 { b / C - 0.25 } else { -1e9 });
@@ -391,7 +395,7 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     let (mut x, mut d) = (f(&all), f(&dry));
     if q.f_or("true_ear", 0.0) > 0.0 {
         // as loud as in life it would hurt: the balance the ear hears then, and its small bones that cannot follow the sharpest peak
-        let ear = |x: Vec<f32>| heard_after(&[x], 82.0, 0.62, release).remove(0);
+        let ear = |x: Vec<f32>| heard_after(&[x], 82.0, 0.62, release, true).remove(0);
         (x, d) = (ear(x), ear(d));
         let c = x.iter().fold(1e-9f32, |a, v| a.max(v.abs())) * 0.2;
         x.iter_mut().chain(d.iter_mut()).for_each(|v| *v = c * (*v / c).tanh());
