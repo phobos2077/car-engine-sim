@@ -4,7 +4,7 @@ use crate::ear;
 use crate::shots;
 use crate::starter_set;
 use crate::json::Json;
-use crate::listen::{mix, stems, stems_at, Listener, Place, FAR};
+use crate::listen::{mix, stem_of, stems, stems_at, Listener, Place, FAR};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -16,6 +16,13 @@ pub const PER_CYCLE: usize = 3072;
 /// Where the game listens: at the driver's seat (two ears), beside the car, 15 m down the street (one ear each; the game
 /// gives them their direction).
 pub const SETS: [&str; 3] = ["inside", "near", "far"];
+/// With `loops.mics` two dry microphones instead: over the open engine bay without the exhaust, and at the tail pipes. The game
+/// puts them where they are on the car and works out what bodywork, ground and cabin do to them.
+pub const MICS: [&str; 2] = ["bay", "exhaust"];
+
+pub fn sets(e: &Json) -> &'static [&'static str] {
+    if e.at("loops.mics").is_some() { &MICS } else { &SETS }
+}
 
 /// Time (s) at which the crank has turned `revs`.
 fn time_at(t: &[Tele], revs: f64) -> f64 {
@@ -69,7 +76,8 @@ pub fn listeners(e: &Json) -> [Listener; 3] {
 /// Through a recorder that is full at `loops.record` dB (one level per set), as on the page: without what lies below
 /// hearing, louder is cut off. Still in Pa. Engines without that entry stay as they are.
 pub fn recorder(e: &Json, set: usize, x: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
-    let Some(level) = e.at("loops.record").and_then(|l| l.arr().get(set)?.num()) else { return x };
+    let level = e.at(&format!("loops.mics.{}.record", MICS[set.min(1)])).and_then(|l| l.num()).or_else(|| e.at("loops.record")?.arr().get(set)?.num());
+    let Some(level) = level else { return x };
     let full = (2e-5 * 10f64.powf(level / 20.0)) as f32;
     x.into_iter().map(|mut c| {
         starter_set::high_pass(&mut c, 22.0);
@@ -77,11 +85,22 @@ pub fn recorder(e: &Json, set: usize, x: Vec<Vec<f32>>) -> Vec<Vec<f32>> {
     }).collect()
 }
 
-/// What the three sets hear.
+/// What the sets hear, before any recorder: per set one channel, or two for the driver's ears.
+pub fn heard(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
+    if e.at("loops.mics").is_some() {
+        return MICS.iter().map(|&m| {
+            let p = e.nums(&format!("loops.mics.{m}.pos"));
+            let l = Listener { pos: [p[0], p[1], p[2]], ground: 0.0, place: if m == "bay" { Place::Hood } else { Place::Open } };
+            let t = starter_set::only(t, |n| (stem_of(n) == "exhaust") == (m == "exhaust"));
+            vec![mix(&stems_at(&t, e, l, [l.pos, l.pos]))[0].clone()]
+        }).collect();
+    }
+    listeners(e).iter().enumerate().map(|(i, &l)| if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] }).collect()
+}
+
+/// The same as recorded.
 fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
-    listeners(e).iter().enumerate().map(|(i, &l)| {
-        recorder(e, i, if i == 0 { mix(&stems(t, e, l)).to_vec() } else { vec![mix(&stems_at(t, e, l, [l.pos, l.pos]))[0].clone()] })
-    }).collect()
+    heard(t, e).into_iter().enumerate().map(|(i, x)| recorder(e, i, x)).collect()
 }
 
 /// The driver's seat as the ear hears it at the true level, if the engine asks for it (`loops.inside_range`).
@@ -136,7 +155,7 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
                     let t = run(eng, sc, Grid::default(), 1, &|_| {})?;
                     println!("{n}: rpm every 0.1 s {:?}", t.tele.iter().step_by(100).map(|x| x.rpm.round()).collect::<Vec<_>>());
                     hear(&t, eng).into_iter().enumerate().map(|(k, x)| {
-                        let set = SETS[k];
+                        let set = sets(eng)[k];
                         let cut = |x: &[Vec<f32>]| -> Vec<Vec<f32>> { x.iter().map(|c| {
                             let mut c = c[(from * 48e3) as usize..(to * 48e3) as usize].to_vec();
                             let (n, f) = (c.len(), 24_000);
@@ -178,7 +197,7 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     };
     for (i, l) in loops.iter().enumerate() {
         let name = format!("{:04}_{}", RPMS[i / LOADS.len()] as u32, LOADS[i % LOADS.len()].0);
-        rows.push((i, l.iter().enumerate().zip(&truth[i]).map(|((k, x), t)| Ok((spl(t), file(k, i, x, save(out, &format!("{}_{name}", SETS[k]), x)?.1)))).collect::<Result<_, String>>()?));
+        rows.push((i, l.iter().enumerate().zip(&truth[i]).map(|((k, x), t)| Ok((spl(t), file(k, i, x, save(out, &format!("{}_{name}", sets(eng)[k]), x)?.1)))).collect::<Result<_, String>>()?));
     }
     rows.sort_by_key(|x| x.0);
     let list = |k: usize, set: usize, i0: usize| -> String {
@@ -187,19 +206,19 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     let mut g = format!("class_name EngineLoops\nextends RefCounted\n## Written by `engine_sim loops`; do not edit.\n## {}.\n\nconst CYCLE_SAMPLES: int = {PER_CYCLE}      ## samples per engine cycle (two turns) in every loop\nconst RATE: float = 48000.0\nconst RPM: Array[float] = {:?}\nconst LOADS: Array[String] = {:?}\n", eng.s("title"), RPMS, LOADS.map(|l| l.0));
     for (k, name, what) in [(0, "SPL", "level at the listening place (dB SPL, rms)"), (1, "FILE_DB", "level of the file (dBFS, rms; loudness where the ear's correction is in)")] {
         g += &format!("## set -> [off, full] -> per speed: {what}\nconst {name}: Dictionary = {{\n");
-        for (i, set) in SETS.iter().enumerate() {
+        for (i, set) in sets(eng).iter().enumerate() {
             g += &format!("\t&\"{set}\": [[{}],\n\t\t[{}]],\n", list(k, i, 0), list(k, i, 1));
         }
         g += "}\n";
     }
     g += "## set_shot -> (level at the listening place, level of the file)\nconst SHOTS: Dictionary = {\n";
     for (j, (n, _)) in shots.iter().enumerate() {
-        for (i, set) in SETS.iter().enumerate() {
+        for (i, set) in sets(eng).iter().enumerate() {
             let v = rows[RPMS.len() * LOADS.len() + j].1[i];
             g += &format!("\t&\"{set}_{n}\": Vector2({:.1}, {:.1}),\n", v.0, v.1);
         }
     }
-    for (i, set) in SETS.iter().enumerate() {
+    for (i, set) in sets(eng).iter().enumerate() {
         // where files are levelled by loudness, the end of the catch is as loud as the idle loop it hands over to
         // with and without its deep bass: half of what the two ways of weighing differ
         let (level, file) = if i == 0 && e.f_or("loops.inside_range", 0.0) > 0.0 {
@@ -211,7 +230,7 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     g += "}\n";
     for (name, what, v) in [("STARTER", "the cranking engine: (A-weighted level at the listening place, A-weighted level of the file)", &starter.crank), ("IDLE_A", "the same of the idle loop off the throttle", &idle)] {
         g += &format!("## set -> {what}\nconst {name}: Dictionary = {{\n");
-        for (i, set) in SETS.iter().enumerate() {
+        for (i, set) in sets(eng).iter().enumerate() {
             g += &format!("\t&\"{set}\": Vector2({:.1}, {:.1}),\n", v[i].0, v[i].1);
         }
         g += "}\n";
@@ -233,7 +252,7 @@ fn in_step(loops: &mut [Vec<Vec<Vec<f32>>>]) {
         }).collect()
     };
     let n = LOADS.len();
-    for set in 0..SETS.len() {
+    for set in 0..loops[0].len() {
         // full throttle first, it is the louder one
         for i in (0..RPMS.len()).flat_map(|r| [r * n + 1, r * n]) {
             let mut to = vec![];

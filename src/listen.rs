@@ -19,6 +19,8 @@ pub enum Place {
     Blur,
     /// driver's seat
     Cabin,
+    /// microphone over the engine with the hood open: nothing but what leaves the bay upwards
+    Hood,
 }
 impl Place {
     pub fn parse(s: &str) -> Place {
@@ -402,6 +404,10 @@ fn response(eng: &Json, n: &str, l: &Listener, ear: V3, cabin: Option<&Cabin>) -
                 convolve2(&inner, &o, &[], &mut c);
                 add(&mut h, &c[0], g * gain, 0);
             };
+            if l.place == Place::Hood {
+                leave([0.0, 0.99, -1.2], at([0.0, 1.0, -1.2]), opening(1.0), 0.0);
+                return h;
+            }
             let under = [0.0, 0.29, -1.35];
             leave(under, Src { pos: under, axis: Some([0.0, -1.0, 0.0]), radius: 0.2 }, opening(0.8), 0.0);
             leave([0.0, 0.99, -1.3], at([0.0, 1.03, -1.3]), opening(eng.f_or("body.hood_gap", 0.05)), 0.0);
