@@ -332,7 +332,7 @@ fn loops_are_recorded_at_a_fixed_level() {
     let e = engine("fastback_muscle", &[]);
     assert!((peak(&recorder(&e, 0, tone(100.0))) - 100.0).abs() < 0.2);
     let loud = peak(&recorder(&e, 0, tone(125.0)));
-    assert!((loud - 118.0).abs() < 1.0, "peak {loud} dB");
+    assert!((loud - 113.0).abs() < 1.0, "peak {loud} dB");
     let raw = engine("fastback_raw", &[]);
     assert_eq!(recorder(&raw, 0, tone(125.0)), tone(125.0));
 }
