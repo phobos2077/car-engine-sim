@@ -2,16 +2,47 @@
 use crate::json::Json;
 use crate::{files, places, steel};
 
-/// Name, environment, and where the ear is, counted from the muzzle (none: the shooter's).
-pub struct Take { pub name: &'static str, pub place: &'static str, pub ear: Option<[f64; 3]> }
-/// Far away the garage has no version: nobody hears 60 m inside one.
-pub const TAKES: [Take; 5] = [
-    Take { name: "desert", place: "desert", ear: None },
-    Take { name: "street", place: "street", ear: None },
-    Take { name: "garage", place: "garage", ear: None },
-    Take { name: "desert_far", place: "desert", ear: Some([52.0, 0.15, -30.0]) },
-    Take { name: "street_far", place: "street", ear: Some([3.0, 0.15, -59.9]) },
-];
+/// One file to make. The game that wants it keeps the list (a recipe); the simulator knows no games.
+pub struct Take { pub file: String, pub gun: Json, pub place: Json, pub from: [f64; 3], pub ear: [f64; 3], pub level: f64 }
+
+const KEYS: [&str; 9] = ["file", "gun", "place", "from", "ear", "secs", "level", "set", "note"];
+
+/// Keys of a file: `gun`, `place` (names or .json files), `file` (name without .wav), `from` (muzzle, m), `ear` (counted from the
+/// muzzle; without: the shooter's), `secs`, `level` (dB at which the recorder is full), `set` ({"gun.barrel": 0.4, "place.secs": 2}).
+pub fn read(j: &Json) -> Result<Take, String> {
+    if let Json::Obj(m) = j { if let Some(k) = m.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(format!("`{k}` is no key of a shot; known: {}", KEYS.join(", "))); } }
+    let word = |k: &str| j.at(k).and_then(|v| v.str()).ok_or(format!("a shot needs `{k}`"));
+    let three = |k: &str| j.at(k).map(|v| { let n: Vec<f64> = v.arr().iter().filter_map(|v| v.num()).collect(); n.try_into().map_err(|_| format!("`{k}`: three numbers")) }).transpose();
+    let number = |k: &str, d: f64| j.at(k).map_or(Ok(d), |v| v.num().ok_or(format!("`{k}`: a number")));
+    let (gun, place) = (word("gun")?, word("place")?);
+    let mut both = Json::obj(vec![("gun", files::load("guns", gun)?), ("place", files::load("environments", place)?)]);
+    if let Some(Json::Obj(m)) = j.at("set") {
+        for (k, v) in m {
+            if both.at(k).is_none() { return Err(format!("`{k}` is not in the file; write gun.<name> or place.<name>")); }
+            both.set(k, v.clone())?;
+        }
+    }
+    let (gun_j, mut place_j) = (both.at("gun").unwrap().clone(), both.at("place").unwrap().clone());
+    place_j.set("secs", number("secs", place_j.f_or("secs", 2.0))?.into())?;
+    let head: [f64; 3] = gun_j.nums("head").try_into().map_err(|_| "the gun's `head`: three numbers")?;
+    let file = j.at("file").and_then(|v| v.str()).map_or(format!("{gun}_{place}"), String::from);
+    Ok(Take { file, gun: gun_j, place: place_j, from: three("from")?.unwrap_or([0.0, 1.5, 0.0]), ear: three("ear")?.unwrap_or(head), level: number("level", 103.0)? })
+}
+
+/// A recipe: {"level": .., "files": [{..}, ..]}. What stands beside `files` counts for all of them, `over` (command line) beats both.
+pub fn recipe(j: &Json, over: &Json) -> Result<Vec<Take>, String> {
+    let (Json::Obj(all), Json::Obj(over)) = (j, over) else { return Err("a recipe is an object".into()) };
+    let one = |own: &Json| {
+        let Json::Obj(own) = own else { return Err("`files`: a list of objects".to_string()) };
+        let mut m = all.clone();
+        m.remove("files");
+        for (k, v) in own.iter().chain(over) {
+            match (m.get_mut(k), v) { (Some(Json::Obj(a)), Json::Obj(b)) => a.extend(b.clone()), _ => { m.insert(k.clone(), v.clone()); } }
+        }
+        read(&Json::Obj(m))
+    };
+    match all.get("files") { Some(f) => f.arr().iter().map(one).collect(), None => Ok(vec![one(&Json::obj(vec![]))?]) }
+}
 
 /// Straight to 0.8, then a round knee to 1: what a full recorder does.
 fn full(v: f64) -> f64 { let a = v.abs(); v.signum() * if a < 0.8 { a } else { 1.0 - 0.2 * (-(a - 0.8) / 0.2).exp() } }
@@ -27,19 +58,15 @@ pub fn recorded(x: impl Iterator<Item = f32>, level: f64) -> Vec<f32> {
     steel::down(&four)
 }
 
-/// `level`: dB at which the recorder is full. 48 kHz, starts with the sound, ends when it is 66 dB down.
-pub fn take(gun: &Json, t: &Take, level: f64) -> Result<Vec<f32>, String> {
-    let mut e = files::load("environments", t.place)?;
-    e.set("secs", (if t.place == "garage" { 1.6 } else { 2.4 }).into())?;
+/// 48 kHz, starts with the sound, ends when it is 66 dB down.
+pub fn take(t: &Take) -> Result<Vec<f32>, String> {
     let list = |v: &[f64]| Json::Arr(v.iter().map(|&v| v.into()).collect());
-    let from = [0.0, 1.5, e.nums("source").get(2).copied().filter(|_| t.place == "garage").unwrap_or(0.0)];
-    let head = gun.nums("head");
-    let d = t.ear.unwrap_or([head[0], head[1], head[2]]);
-    let q = Json::obj(vec![("environment", e), ("source", "gun".into()), ("gun", gun.clone()), ("from", list(&from)), ("ear", list(&[from[0] + d[0], from[1] + d[1], from[2] + d[2]]))]);
+    let (from, d) = (t.from, t.ear);
+    let q = Json::obj(vec![("environment", t.place.clone()), ("source", "gun".into()), ("gun", t.gun.clone()), ("from", list(&from)), ("ear", list(&[from[0] + d[0], from[1] + d[1], from[2] + d[2]]))]);
     let b = places::answer(&q)?;
     let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
     let count = (b.len() - 4 - n) / 16;
-    let y = recorded(b[4 + n..4 + n + 4 * count].chunks(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())), level);
+    let y = recorded(b[4 + n..4 + n + 4 * count].chunks(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())), t.level);
     let top = y.iter().fold(1e-9f32, |a, v| a.max(v.abs()));
     let first = y.iter().position(|v| v.abs() > 0.03 * top).unwrap_or(0).saturating_sub(24);
     let last = y.iter().rposition(|v| v.abs() > 5e-4 * top).unwrap_or(y.len() - 1);

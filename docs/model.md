@@ -222,4 +222,24 @@ Chosen, not derived: burning speed and starting room (set for the pressure and s
 
 The gap's gas goes out as hot gas that needs room (`monopole`), then loses strength as a strong wave does. The M16's bolt is a sum of its own: gas through port and tube into the carrier, spring, end stop, home again after 78 ms (about 770 rounds a minute); every blow goes into bending, stretching and loose parts of the rifle, and the used gas escapes at the bolt. Chosen, not derived: burning speeds and coating (set for speed and pressure), losses in the gas tube, bounce at the end stop. Not in it: the slots of the flash hider, the case thrown out, the free play of the cylinder.
 
-`engine_sim shots` writes every gun in the desert, a street and a garage, and from 60 m away in the first two: 48 kHz, one channel, recorded at 103 dB full scale; louder is cut off.
+### Shots for games
+
+`engine_sim shots recipe.json --out dir` writes the files a recipe lists: 48 kHz, one channel. The recipe belongs to the game that uses the sounds, not here.
+
+```json
+{"level": 103, "files": [
+  {"file": "rifle_near", "gun": "m16", "place": "desert", "secs": 2.4},
+  {"file": "rifle_far", "gun": "m16", "place": "desert", "ear": [52, 0.15, -30], "set": {"gun.flash": 0.2}}
+]}
+```
+
+| Key | Meaning |
+|---|---|
+| `gun`, `place` | name, or path of a .json file |
+| `file` | name of the WAV, without ending; else `<gun>_<place>` |
+| `from`, `ear` | muzzle in the place (else 0, 1.5, 0); ear counted from the muzzle (else the shooter's); metres |
+| `secs` | longest length, else the place's own; the file ends when the sound is 66 dB down |
+| `level` | dB at which the recorder is full (else 103); louder is cut off |
+| `set` | any value of the gun or the place: `gun.<path>`, `place.<path>` |
+
+Keys beside `files` count for all files. The same keys on the command line (`--level 110 --set gun.barrel=0.4`) beat the recipe; without a recipe they make one shot. The place `open` is bare ground: a shot without echo.

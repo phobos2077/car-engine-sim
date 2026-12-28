@@ -1,6 +1,6 @@
 use engine_sim::json::Json;
 use engine_sim::action::cycle;
-use engine_sim::shots::{take, TAKES};
+use engine_sim::shots::{recipe, take};
 use engine_sim::shot::{blast_at, fire, Gun, Shot, NEAR};
 use engine_sim::{files, places};
 
@@ -185,17 +185,33 @@ fn revolver_and_rifle_like_real_ones() {
     }
 }
 
-/// Files for games: start at once, never over full, the garage rings longer than the desert.
+/// Files for games: start at once, never over full, the garage rings longer than the street, the street longer than the desert, bare ground hardly.
 #[test]
 fn finished_shots() {
-    let gun = files::load("guns", "revolver").unwrap();
-    let all: Vec<Vec<f32>> = TAKES.iter().map(|t| take(&gun, t, 103.0).unwrap()).collect();
-    for (t, x) in TAKES.iter().zip(&all) {
-        assert!(x.len() > 24_000 && x.iter().all(|v| v.abs() <= 1.0), "{}", t.name);
-        assert!(x[..480].iter().any(|v| v.abs() > 0.3), "{} starts late", t.name);
+    let list = Json::parse(r#"{"gun":"revolver","files":[{"place":"open"},{"place":"desert"},{"place":"street"},{"place":"garage","from":[0,1.5,0.6]},{"place":"street","ear":[3,0.15,-59.9],"file":"far"}]}"#).unwrap();
+    let list = recipe(&list, &Json::obj(vec![])).unwrap();
+    assert_eq!(list.iter().map(|t| t.file.as_str()).collect::<Vec<_>>(), ["revolver_open", "revolver_desert", "revolver_street", "revolver_garage", "far"]);
+    let all: Vec<Vec<f32>> = list.iter().map(|t| take(t).unwrap()).collect();
+    for (t, x) in list.iter().zip(&all) {
+        assert!(x.len() > 1000 && x.iter().all(|v| v.abs() <= 1.0), "{}", t.file);
+        assert!(x[..480].iter().any(|v| v.abs() > 0.3), "{} starts late", t.file);
     }
-    let power = |x: &[f32]| x[4800..9600].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-    assert!(power(&all[2]) > 4.0 * power(&all[1]) && power(&all[1]) > 4.0 * power(&all[0]));
+    let power = |x: &[f32]| x.iter().skip(4800).take(4800).map(|v| (*v as f64).powi(2)).sum::<f64>();
+    for i in 0..3 { assert!(power(&all[i + 1]) > 4.0 * power(&all[i]), "{i}"); }
+}
+
+/// What the command line says beats the file, the file beats the recipe; changes add up; a wrong name is an error, not silence.
+#[test]
+fn recipes_of_shots() {
+    let j = |s: &str| Json::parse(s).unwrap();
+    let list = j(r#"{"level":110,"gun":"m16","place":"open","set":{"gun.barrel":0.4},"files":[{"file":"a"},{"file":"b","level":100,"set":{"gun.flash":0.5}}]}"#);
+    let t = recipe(&list, &j("{}")).unwrap();
+    assert_eq!((t[0].level, t[1].level, t[0].gun.f("barrel"), t[1].gun.f("barrel"), t[1].gun.f("flash")), (110.0, 100.0, 0.4, 0.4, 0.5));
+    let t = recipe(&list, &j(r#"{"level":120,"set":{"gun.barrel":0.3}}"#)).unwrap();
+    assert_eq!((t[1].level, t[1].gun.f("barrel"), t[1].gun.f("flash")), (120.0, 0.3, 0.5));
+    for bad in [r#"{"gun":"m16"}"#, r#"{"gun":"m16","place":"open","set":{"gun.barel":1}}"#, r#"{"gun":"m16","place":"open","eer":[0,0,0]}"#, r#"{"gun":"m16","place":"open","ear":[0,1]}"#] {
+        assert!(recipe(&j(bad), &j("{}")).is_err(), "{bad}");
+    }
 }
 
 /// Every end of the page's sliders gives an answer in time, also a leaking revolver with hardly any powder; a charge may stay stuck.
@@ -239,12 +255,11 @@ fn hammer_clicks_like_steel() {
 /// Late echoes are a wash, not single cracks: the level hardly jumps from one 2 ms piece to the next, also behind a fast bullet.
 #[test]
 fn tails_do_not_crackle() {
-    let gun = files::load("guns", "m16").unwrap();
-    for t in TAKES.iter().filter(|t| t.name == "street" || t.name == "desert") {
-        let x = take(&gun, t, 103.0).unwrap();
+    for t in recipe(&Json::parse(r#"{"gun":"m16","secs":2.4,"files":[{"place":"street"},{"place":"desert"}]}"#).unwrap(), &Json::obj(vec![])).unwrap() {
+        let x = take(&t).unwrap();
         let level: Vec<f64> = x[9600..43_200].chunks(96).map(|c| 10.0 * (c.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum::<f64>() + 1e-14).log10()).collect();
         let jump = (level.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum::<f64>() / level.len() as f64 / 2.0).sqrt();
-        println!("{}: {jump:.1} dB", t.name);
-        assert!(jump < 2.2, "{} {jump:.1}", t.name);
+        println!("{}: {jump:.1} dB", t.file);
+        assert!(jump < 2.2, "{} {jump:.1}", t.file);
     }
 }
