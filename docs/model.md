@@ -134,9 +134,19 @@ The raw engine sounded broken. One change at a time at 850 rpm, beside the car (
 | `spark.partial` 0 | 0.3 | 2.2 | 0 | 94 |
 | spark, scatter, noise, tolerance, cam one by one | 2.6-3.2 | 0.9-1.4 | 8-14 % | 31-53 |
 
-Uneven burning alone makes it stumble; the loose shield makes 10 to 14 dB of the rattle from 1 to 4 kHz (about 600 knocks in 6 s). So: `partial` 0.2, shield fixed (`loose_preload`), the first engine's cam, spark at 3 degrees, less idle air (the healthy engine needs less).
+Uneven burning alone makes it stumble; the loose shield makes 10 to 14 dB of the rattle from 1 to 4 kHz (about 600 knocks in 6 s). So: `partial` 0.4 (the user's choice; 0.2 measured 1 % weak firings, 0.4 about 6 %), shield fixed (`loose_preload`), the first engine's cam, spark at 3 degrees, less idle air.
 
-New, `noise.lip`: the flow tears off the sharp edge of the pipe, power as U^3 M^3 like the jet but at a Strouhal number of its 2 mm edge, weaker above 70 m/s; strength and that limit are chosen. It gives the exhaust the treble that comes and goes with every firing: share at 4-8 / 8-16 kHz -36 / -36 dB at idle (recording -34 / -35, raw -39 / -46), -13 / -13 at full throttle (recording -13 / -15). `noise.pipe` 0.32 fills 500-1000 Hz.
+New, `noise.lip`: the flow tears off the sharp edge of the pipe, power as U^3 M^3 like the jet but at a Strouhal number of its 3.5 mm edge, weaker above 70 m/s; strength, edge and that limit are chosen. It gives the exhaust the treble that comes and goes with every firing at idle.
+
+**Noise against pulses.** The first version sounded like a fan at speed: its treble was noise. Measured as the part of the sound that does not come back after one engine cycle, at 4500 rpm and full throttle (dB, noise against pulses):
+
+| | 250-500 | 500-1000 | 1-2 kHz | 2-4 kHz |
+|---|---|---|---|---|
+| Two recorded V8s | -14, -13 | -8, -6 | -1, 1 | 2, 3 |
+| first version | -7 | 0 | 3 | 3 |
+| now | -17 | -9 | 0 | 2 |
+
+The silencers' fresh packing took the edges off the pulses (nothing left above 1 kHz: -32 dB) and noise had to replace them. Now the packing is old and baked (flow resistance 20 rho c instead of 2: +13 dB at 1-2 kHz), and pipe, valve and jet noise are 4 to 10 times weaker. `scatter` is off: it turned every bang at the limiter into 15 ms of noise. Fewer hot spots and a slower flame make bangs softer (peak 124 instead of 132 dB).
 
 ## Loops for games
 

@@ -47,7 +47,7 @@ fn street_echo_is_a_wash() {
     assert!(jump < 2.5);
 }
 
-/// The healthy engine fires evenly where the raw one stumbles: its idle torque per cycle hardly changes, and the shield keeps still.
+/// The healthy engine is lumpy where the raw one stumbles, and its shield keeps still.
 #[test]
 fn muscle_engine_is_healthy() {
     let one = |name: &str| {
@@ -63,5 +63,28 @@ fn muscle_engine_is_healthy() {
     };
     let ((a, k), (b, _)) = std::thread::scope(|s| { let r = s.spawn(|| one("fastback_raw")); (one("fastback_muscle"), r.join().unwrap()) });
     println!("firing to firing: muscle {a:.2} dB, {k} knocks, raw {b:.2} dB");
-    assert!(a < 1.6 && a < 0.7 * b && k == 0);
+    assert!(a < 2.6 && a < 0.8 * b && k == 0);
+}
+
+/// At full throttle the exhaust is made of pulses that come back every cycle, not of noise like a fan.
+#[test]
+fn exhaust_is_pulses_not_a_fan() {
+    let share = |noise: Option<f64>| {
+        let mut e = files::load("engines", "fastback_muscle").unwrap();
+        if let Some(n) = noise { e.set("noise.pipe", n.into()).unwrap(); }
+        let sc = Json::parse(r#"{"title":"t","duration":1.5,"start":{"rpm":4500,"warm":1.5},"tracks":{"throttle":[[0,1]],"rpm":[[0,4500]]}}"#).unwrap();
+        let t = run(&e, &sc, Grid { over: 1, dx: 0.035 }, 1, &|_| {}).unwrap();
+        let x = &stems(&t, &e, Listener { place: Place::Open, ..Listener::read(&e, &sc) })[0].ear[0];
+        // means of 24 samples keep what is below 1.5 kHz, their differences what is above 400 Hz
+        let mean = |x: &[f64]| x.windows(24).map(|w| w.iter().sum::<f64>() / 24.0).collect::<Vec<_>>();
+        let less = |x: &[f64]| x.windows(25).map(|w| w[24] - w[0]).collect::<Vec<_>>();
+        let d = less(&less(&mean(&mean(&x.iter().map(|v| *v as f64).collect::<Vec<_>>()))));
+        let n = (48e3f64 * 120.0 / 4500.0).round() as usize;
+        let (mut same, mut all) = (0.0, 0.0);
+        for i in 4800..d.len() - n { same += d[i] * d[i + n]; all += d[i] * d[i]; }
+        same / all
+    };
+    let (now, windy) = std::thread::scope(|s| { let w = s.spawn(|| share(Some(0.32))); (share(None), w.join().unwrap()) });
+    println!("{:.0} % comes back after a cycle, {:.0} % with the noise of before", 100.0 * now, 100.0 * windy);
+    assert!(now > 0.75 && now > windy + 0.15);
 }

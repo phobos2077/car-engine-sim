@@ -1071,7 +1071,8 @@ impl Engine {
             self.cut = false;
         }
         // idle screw / governor: slow, so that hunting stays
-        if self.governor > 0.0 && ctl.dyno.is_none() && u < 0.01 && ctl.spark && rpm > 400.0 {
+        if self.governor > 0.0 && ctl.dyno.is_none() && u < 0.01 && ctl.spark && rpm > 400.0 && rpm < 1.5 * self.idle_rpm {
+            // (not while it still coasts down: it would close the air and sag below idle)
             let e = (self.idle_rpm - rpm) / self.idle_rpm;
             self.idle_trim = (self.idle_trim + e.clamp(-0.3, 0.3) * self.governor * dt).clamp(0.3, 3.0);
         }
@@ -1098,7 +1099,7 @@ impl Engine {
             let w = self.k_jet * 0.5 * rho * u.abs().powi(3) * o.area * m * m * m;
             // the flow tears off the edge of the pipe, as thick as its wall: small whirls, high tones, only while a pulse comes out. In fast
             // flow the layer along the wall is thicker than the edge and hides it (70 m/s: chosen)
-            let lip = if self.k_lip > 0.0 && o.net == 1 && u > 3.0 { (w / self.k_jet.max(1e-12) * self.k_lip * RHO0 * C0 / (4.0 * PI)).sqrt() / (1.0 + (u / 70.0).powi(2)) * o.lip.get(0.2 * u / 0.002, dt) } else { 0.0 };
+            let lip = if self.k_lip > 0.0 && o.net == 1 && u > 3.0 { (w / self.k_jet.max(1e-12) * self.k_lip * RHO0 * C0 / (4.0 * PI)).sqrt() / (1.0 + (u / 70.0).powi(2)) * o.lip.get(0.2 * u / 0.0035, dt) } else { 0.0 };
             self.ch[c + 1] = lip + if u.abs() > 3.0 { (w * RHO0 * C0 / (4.0 * PI)).sqrt() * o.jet.get(0.6 * u.abs() / d, dt) } else { 0.0 };
             c += 2;
         }

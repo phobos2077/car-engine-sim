@@ -16,7 +16,7 @@
   "tolerance": 0.06,
   "cam": {"in_open": 336, "in_close": 612, "in_lift": 0.0128, "ex_open": 106, "ex_close": 389, "ex_lift": 0.0128, "lash": 0.0004, "shape": 2.4},
   "valve": {"in_d": 0.0525, "in_port": 0.045, "ex_d": 0.0437, "ex_port": 0.04, "cd": 0.7},
-  "spark": {"advance": [3, 34, 3000, 8], "burn_deg": 64, "variation": 1.2, "thin_misfire": 0.4, "partial": 0.2},
+  "spark": {"advance": [3, 34, 3000, 8], "burn_deg": 64, "variation": 1.2, "thin_misfire": 0.4, "partial": 0.4},
   "intake": {
     "mouth_len": 0.28,
     "mouth_d": 0.165,
@@ -32,9 +32,9 @@
   "exhaust": {
     "friction": 0.009,
     "wall_loss": 1.5,
-    "flame_speed": 200,
+    "flame_speed": 100,
     "mix_time": 0.0006,
-    "hot_spots": 6,
+    "hot_spots": 2,
     "self_ignition": 0.02,
     "afterfire": 1,
     "nodes": {"left": 0.0001, "right": 0.0001},
@@ -47,10 +47,10 @@
       {"from": "cyl:4", "to": "right", "len": 0.47, "d": [0.04, 0.0445, 0.0445, 0.0445], "wall": 850},
       {"from": "cyl:6", "to": "right", "len": 0.37, "d": [0.04, 0.0445, 0.0445, 0.0445], "wall": 850},
       {"from": "cyl:8", "to": "right", "len": 0.41, "d": [0.04, 0.0445, 0.0445, 0.0445], "wall": 850},
-      {"from": "left", "to": "open:side_left", "len": 2.71, "d": 0.065, "wall": 630, "liner": [0.304, 0.481, 0.118, 2.0]},
-      {"from": "right", "to": "open:side_right", "len": 2.24, "d": 0.065, "wall": 630, "liner": [0.368, 0.582, 0.118, 2.0]}
+      {"from": "left", "to": "open:side_left", "len": 2.71, "d": 0.065, "wall": 630, "liner": [0.304, 0.481, 0.118, 20]},
+      {"from": "right", "to": "open:side_right", "len": 2.24, "d": 0.065, "wall": 630, "liner": [0.368, 0.582, 0.118, 20]}
     ],
-    "scatter": 0.003
+    "scatter": 0
   },
   "starter": {
     "torque": 530,
@@ -82,7 +82,7 @@
     "hood_gap": 0.05
   },
   "cabin": {"window_area": 0.26},
-  "noise": {"throttle": 0.025, "valve_jet": 0.4, "pipe": 0.32, "exit_jet": 0.002, "lip": 0.35, "spark": 0},
+  "noise": {"throttle": 0.025, "valve_jet": 0.1, "pipe": 0.04, "exit_jet": 0.0002, "lip": 0.3, "spark": 0},
   "car": {"mass": 1650, "wheel_radius": 0.36, "drag": 0.55, "roll": 0.02, "clutch": 900},
   "place": {
     "side_left": {"pos": [0.9, 0.274, 0.824], "axis": [0.82, 0, 0.57], "radius": 0.0325, "gain": 0.7, "cabin_gain": 1.0, "floor": 0.11},
