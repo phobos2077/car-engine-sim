@@ -99,6 +99,8 @@ pub struct Voice {
     apart: f64,
     /// singing: vibrato of the held note, a deep breath between two lines, and that it is a song
     sway: f64,
+    /// the folds are together and wait for the breath
+    ready: bool,
     practised: Vec<(f64, f64)>,
     low: f64,
     deep: bool,
@@ -230,7 +232,7 @@ impl Voice {
         let rest_gap = j.f_or("rest_gap", 0.0025);
         let mut v = Voice {
             over, dt, d: s.d.iter().map(|&d| Slow::at(d)).collect(), len: Slow::at(s.len), lung: Slow::default(), gap: Slow::at(rest_gap), ct: Slow::at(ct), ta: Slow::at(wish.body), palate: Slow::default(), effort: Slow::at(1.0),
-            into: vec![(0, 0.0, 0.0); sides.len()], shapes, closes, script: VecDeque::new(), saying: String::new(), tune: 1.0, apart: 0.0, practised: j.nums("practised").chunks_exact(2).map(|x| (x[0], x[1])).collect(), low: j.f_or("sings", 1.0).clamp(0.3, 3.0), sway: 0.0, deep: false, song: false, airway, tract, sides, lips: Mouth::default(), folds, dec: Decimator::new(over, 3), rest_gap, port: j.f_or("nose.port", 1.0e-4),
+            into: vec![(0, 0.0, 0.0); sides.len()], shapes, closes, script: VecDeque::new(), saying: String::new(), tune: 1.0, apart: 0.0, practised: j.nums("practised").chunks_exact(2).map(|x| (x[0], x[1])).collect(), low: j.f_or("sings", 1.0).clamp(0.3, 3.0), sway: 0.0, ready: false, deep: false, song: false, airway, tract, sides, lips: Mouth::default(), folds, dec: Decimator::new(over, 3), rest_gap, port: j.f_or("nose.port", 1.0e-4),
             lung_r: j.f_or("airways.resistance", 5e4), air: j.f_or("airways.air", 0.0045), full: j.f_or("airways.air", 0.0045), rested: 0.0, gasp: false, press: 0.0, swell: 0.0, pitch: 0.0, learnt: j.f_or("learnt", 0.0), usual: wish.pitch, at_first: j.f_or("learnt", 0.0), period: 0.0, crossed: false, odd: 0, heard: 0.0, mean: 0.0, top: 0.0, rng: Rng::new(seed ^ 77), shake: Default::default(),
             noise: std::array::from_fn(|i| Turb::new(seed * 10 + i as u64)), hiss: j.f_or("noise.glottis", 0.1), rub: j.f_or("noise.mouth", 0.05), kicks: Default::default(), jets: vec![], shut: 0.0, skin: j.f_or("skin", 0.3),
             last: [0.0; 3], shelf: [0.0; 3], ticks: 0, time: 0.0, flow: 0.0, film: vec![], filming: 0, wish,
@@ -256,6 +258,11 @@ impl Voice {
         self.song = true;
         Ok(())
     }
+    /// A phrase of the folder `phrases`: sung if it has notes, else said. `words` instead of its own.
+    pub fn phrase(&mut self, p: &Json, words: &str) -> Result<(), String> {
+        if p.at("notes").is_some() { return self.sing(p, words); }
+        self.say(if words.trim().is_empty() { p.at("say").and_then(|s| s.str()).ok_or("a phrase needs notes or something to say")? } else { words }, 0.0)
+    }
     /// Correction of the string at a pitch as learnt by practice (`practised`: Hz, correction).
     fn known(&self, pitch: f64) -> f64 {
         let k = &self.practised;
@@ -272,7 +279,8 @@ impl Voice {
         while self.script.front().is_some_and(|x| x.0 <= self.time) {
             match self.script.pop_front().unwrap().1 {
                 Order::On(b) => self.wish.on = b,
-                Order::Vowel(v) => self.wish.shape = vec![(v, 1.0)],
+                // Ы lies between I and the mouth at rest
+                Order::Vowel(v) => self.wish.shape = if v == "Ы" { vec![("I".into(), 0.55), ("neutral".into(), 0.45)] } else { vec![(v, 1.0)] },
                 Order::Close(c) => self.wish.close = c,
                 Order::Apart(x) => self.apart = x,
                 Order::Tune(x) => {
@@ -285,10 +293,12 @@ impl Voice {
                 Order::Show(t) => self.saying = t,
                 Order::Breathe => self.deep = true,
                 Order::Sway(x) => self.sway = x,
+                Order::Ready => (self.ready, self.deep) = (true, false),
             }
         }
         if self.script.is_empty() { (self.sway, self.song) = (0.0, false); }
         if self.wish.on || self.air >= self.full { self.deep = false; }
+        if self.wish.on || self.script.is_empty() { self.ready = false; }
         // who has run out of air stops for a breath
         if self.wish.breathe && self.air < 2.5e-4 { self.gasp = true; }
         if self.air > 0.7 * self.full { self.gasp = false; }
@@ -324,7 +334,7 @@ impl Voice {
         let ct = self.ct.go(self.folds.ct_for(goal * self.learnt.exp(), ta), 0.012, over);
         // voiceless ones part the folds
         let apart = if self.script.is_empty() { now.as_ref().map_or(0.0, |s| s.gap) } else { self.apart };
-        let gap = self.gap.go(if on || self.rested < 0.06 { w.gap.max(apart) } else { self.rest_gap }, if on { 0.014 } else if deep { 0.03 } else { 0.09 }, over);
+        let gap = self.gap.go(if on || self.ready || self.rested < 0.06 { w.gap.max(apart) } else { self.rest_gap }, if on { 0.014 } else if self.ready { 0.025 } else if deep { 0.03 } else { 0.09 }, over);
         self.folds.set(&Larynx { ct, ta, gap: gap + 1e-5 * c }, TICK);
         // turbulence: the jet out of the folds, met by the false folds and the lid of the larynx; and the narrowest place of the mouth
         let h = self.folds.area / self.folds.len;
@@ -392,8 +402,10 @@ impl Voice {
         // the jets of consonants, each at its own place, and the teeth or lips they hit
         self.jets.clear();
         self.shut = 0.0;
-        for c in self.closes.iter().filter(|c| c.x.x > 0.0) {
+        for (i, c) in self.closes.iter().enumerate().filter(|c| c.1.x.x > 0.0) {
             let s = &c.s;
+            // a stop hisses when it bursts open; on its way shut the flow dies before the slit is narrow
+            let hiss = if now == Some(i) && s.much > 1.0 { 0.0 } else { s.hiss };
             let k = ((c.x.x / s.much - 0.3) * 2.5).clamp(0.0, 1.0);
             // the true width, down to nothing; the cells keep a last film of air
             let there = PI / 4.0 * (1e-3 * { let x = (s.at * self.d.len() as f64 - 0.5).clamp(0.0, self.d.len() as f64 - 1.0); let i = (x as usize).min(self.d.len() - 2); self.d[i].x + (self.d[i + 1].x - self.d[i].x) * (x - i as f64) }).powi(2);
@@ -403,7 +415,7 @@ impl Voice {
             if k <= 0.0 { continue; }
             let cell = ((s.at * n as f64) as usize).min(n - 1);
             let v = self.tract.q[cell + 1].abs() / a;
-            self.jets.push(Jet { cell, a, k, hits: ((s.hits * n as f64) as usize).max(cell + 2), hiss: s.hiss * k, tone: (0.2 * v / (a / 0.008).max(3e-4)).clamp(500.0, s.tone) });
+            self.jets.push(Jet { cell, a, k, hits: ((s.hits * n as f64) as usize).max(cell + 2), hiss: hiss * k, tone: (0.2 * v / (a / 0.008).max(3e-4)).clamp(500.0, s.tone) });
             self.shut = f64::max(self.shut, 1.0 - (a / 1e-5).min(1.0));
         }
         self.kicks[3] = ((least + 2).min(n - 1), 0.0, (0.2 * v / d).clamp(300.0, 9000.0));
@@ -579,11 +591,11 @@ pub fn say(j: &Json, text: &str, set: &Json, each: f64, over: usize, seed: u64) 
     Ok(v.block(n as usize))
 }
 
-/// A song as sound, like `say`.
-pub fn sing(j: &Json, song: &Json, words: &str, set: &Json, over: usize, seed: u64) -> Result<[Vec<f32>; 3], String> {
+/// A phrase or song as sound, like `say`.
+pub fn phrase(j: &Json, p: &Json, words: &str, set: &Json, over: usize, seed: u64) -> Result<[Vec<f32>; 3], String> {
     let mut v = Voice::new(j, over, seed)?;
     v.wish.take(set);
-    v.sing(song, words)?;
+    v.phrase(p, words)?;
     let n = v.left() * FS;
     Ok(v.block(n as usize))
 }
@@ -591,7 +603,7 @@ pub fn sing(j: &Json, song: &Json, words: &str, set: &Json, over: usize, seed: u
 /// Voices that are speaking now, by number.
 static LIVE: Mutex<(u64, BTreeMap<u64, Voice>)> = Mutex::new((0, BTreeMap::new()));
 
-/// Question: {"voice": data, "over"} starts one; {"id", "wish": {..}, "n": samples, "film": k, "say": words, "each": s, "sing": song, "words": .., "hush": 1} goes on with it, with a picture every k samples. Answer: length of
+/// Question: {"voice": data, "over"} starts one; {"id", "wish": {..}, "n": samples, "film": k, "say": words, "each": s, "phrase": phrase, "words": .., "hush": 1} goes on with it, with a picture every k samples. Answer: length of
 /// a JSON head (u32), the head, then f32: n samples from mouth, nose, skin (Pa at 1 m), then the pictures. {"echo": environment, "far": m}: only the answer of a place to a voice, 48 kHz.
 pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     if let Some(e) = q.at("echo") {
@@ -613,7 +625,7 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     if let Some(w) = q.at("wish") { v.wish.take(w); }
     if q.at("hush").is_some() { v.hush(); }
     if let Some(t) = q.at("say").and_then(|t| t.str()) { v.say(t, q.f_or("each", 0.0))?; }
-    if let Some(s) = q.at("sing") { v.sing(s, q.at("words").and_then(|w| w.str()).unwrap_or(""))?; }
+    if let Some(s) = q.at("phrase") { v.phrase(s, q.at("words").and_then(|w| w.str()).unwrap_or(""))?; }
     let n = q.f_or("n", 0.0).clamp(0.0, 48e3) as usize;
     v.filming = q.f_or("film", 0.0).clamp(0.0, 4800.0) as u32;
     v.film.clear();

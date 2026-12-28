@@ -31,11 +31,11 @@ The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the prime
 
 ## Voice
 
-The page **Voice** speaks vowels, consonants and simple words with a calculated body: lungs, windpipe, vocal folds that the breath sets swinging, soft throat, tongue, lips and nose, all in 3D. Hold a letter, write a word, let it sing (first song: the anthem of Russia), drag between the vowels, change pitch, breath and how tightly the folds close, or slow time down to 1/2000 to watch the folds clap and the waves leave the mouth. Man and woman are files in `voices/`. How it works: [docs/voice.md](docs/voice.md).
+The page **Voice** speaks vowels, consonants and simple words with a calculated body: lungs, windpipe, vocal folds that the breath sets swinging, soft throat, tongue, lips and nose, all in 3D. Hold a letter, write a word, let it say the Russian alphabet or sing (first song: the anthem of the Soviet Union), drag between the vowels, change pitch, breath and how tightly the folds close, or slow time down to 1/2000 to watch the folds clap and the waves leave the mouth. Man and woman are files in `voices/`. How it works: [docs/voice.md](docs/voice.md).
 
 ## Your own engine
 
-`engine_sim export` writes the built-in engines, scenarios, environments, guns, voices and songs as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
+`engine_sim export` writes the built-in engines, scenarios, environments, guns, voices and phrases as JSON files into folders of these names. Change or add files there and start the program from the same place. SI units; crank angles in degrees, 0 = firing top dead centre.
 
 ## Sound files
 
@@ -44,7 +44,7 @@ engine_sim render pull --place street --out pull   # WAV files: mix and single s
 engine_sim demo                                    # all scenarios and a page to listen, in out/listen
 engine_sim loops --out my_game/audio               # loops at 12 speeds on and off throttle, starter, catch, stop, for games
 engine_sim voice "MAMA ZIMA" --voice woman          # a human voice; Latin or Russian letters, as they sound
-engine_sim sing anthem_russia --words "..."         # a song, one syllable for every note; without words: la la la
+engine_sim phrase anthem_ussr --words text.txt      # a phrase or song; without words a song is sung on la
 engine_sim help                                    # everything else
 ```
 

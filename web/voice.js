@@ -51,7 +51,7 @@ async function ask() {
     quiet = wish.on || talk || top > 2e-3 ? 0 : quiet + n;
     if (live) { const a = ctx.createBufferSource(), c = ctx.createBuffer(1, n, FS); c.copyToChannel(m, 0); a.buffer = c; let t = heardFrom + made / FS; if (t < ctx.currentTime + .005) { heardFrom += ctx.currentTime + .05 - t; t = heardFrom + made / FS; } a.connect(dry); a.connect(conv); a.start(t); }
     made += n;
-  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch && talk && !(state?.left > 0) && /^(no sound|nothing to say|too long|words to sing|a song needs|note |no note)/.test(e.message)) { talk = false; note(e.message); } else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
+  } catch (e) { if (mine === epoch && id && /has gone/.test(e.message)) id = 0; /* the program was started anew: another one takes over */ else if (mine === epoch && talk && !(state?.left > 0) && /^(no sound|nothing to say|too long|words to sing|a song needs|a phrase needs|note |no note)/.test(e.message)) { talk = false; note(e.message); } else if (mine === epoch) { broken = true; note(`The voice stopped: ${e.message || e}. Choose a voice again to go on.`); } } finally { busy = false; }
   clock(); ask(); // until there is enough ahead, however slow the picture is
 }
 const clock = () => { if (speed === 1 && ctx) now = clamp((ctx.currentTime - (ctx.outputLatency || 0) - heardFrom) * FS, 0, made); };
@@ -117,12 +117,20 @@ const CLOSES = ['M', 'N', 'L', 'R', 'V', 'Z', 'ZH', 'B', 'D', 'G', 'F', 'S', 'SH
 const shut = c => { if (!voice?.consonants?.[c]) return; const go = wish.on; if (!go) speak(true); else clearTimeout(after); wish.close = c; closes(); }, open = c => { if (wish.close !== c) return; wish.close = null; closes(); clearTimeout(after); if (!keep && !held.size) after = setTimeout(() => speak(false), 260); };
 const closes = () => document.querySelectorAll('#closes button').forEach(b => b.setAttribute('aria-pressed', String(b.textContent === wish.close)));
 for (const c of CLOSES) { const b = document.createElement('button'); b.textContent = c; b.setAttribute('aria-pressed', 'false'); $('#closes').append(b); b.onpointerdown = e => { b.setPointerCapture(e.pointerId); shut(c); }; b.onpointerup = b.onpointercancel = () => open(c); b.onkeydown = e => { if (e.key === 'Enter' && !e.repeat) shut(c); }; b.onkeyup = e => { if (e.key === 'Enter') open(c); }; b.onblur = () => open(c); }
-const say = (t, song) => { speak(false); held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); note(''); if (!song && !t.trim()) return; if (speed === 1) sound(); quiet = 0; hush = false; at = null; text = song ? { sing: song, words: t } : { say: t }; talk = true; };
-$('#songs').onsubmit = e => { e.preventDefault(); const s = songs[+$('#song').value]; if (s) say($('#lyrics').value, s.data); };
+const say = (t, song) => { speak(false); held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); note(''); if (!song && !t.trim()) return; if (speed === 1) sound(); quiet = 0; hush = false; at = null; text = song ? { phrase: song, words: t } : { say: t }; talk = true; };
 $('#hush').onclick = () => { held.clear(); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); speak(false); };
-$('#words').onsubmit = e => { e.preventDefault(); say($('#text').value); };
-document.querySelectorAll('[data-words]').forEach(b => b.onclick = () => { $('#text').value = b.dataset.words; say(b.dataset.words); });
-addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select, [type=text]')) return; const l = e.code.replace('Key', ''); if (KEYS[l]) { if (!e.repeat) shut(l); e.preventDefault(); } else if (LETTERS.includes(l)) { if (!e.repeat) down(l); e.preventDefault(); } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.target.matches('input, canvas')) { wish.pitch = clamp(wish.pitch * 2 ** ((e.key === 'ArrowUp' ? 1 : -1) / 12), ...KNOBS[0].range()); shown(); e.preventDefault(); } });
+// phrases and songs: the words can be changed and are kept in this browser, for every phrase its own
+const OWN = { name: 'own', data: { title: 'Own words', say: 'MAMA PAPA LIMONADA' } }, kept = { get: n => { try { return localStorage.getItem('words:' + n); } catch { return null; } }, set: (n, t) => { try { if (t === null) localStorage.removeItem('words:' + n); else localStorage.setItem('words:' + n, t); } catch { /* not kept then */ } } };
+const phrase = () => phrases[+$('#phrase').value] ?? OWN, written = p => p.data.notes ? (p.data.words === 'LA' ? '' : p.data.words ?? '') : p.data.say ?? '';
+function pick() {
+  const p = phrase(), sung = !!p.data.notes, t = $('#text'); t.value = kept.get(p.name) ?? written(p); t.rows = sung || p.data.hint ? 4 : 1; t.placeholder = p.data.hint ? p.data.hint : sung ? 'Paste the words of the song here, line by line; they are kept. Empty: la la la' : 'Latin or Russian letters';
+  $('#play').textContent = sung ? 'Sing' : 'Say it'; $('#how').textContent = sung ? 'One line of text for every line of the melody. “Припев” or “Chorus” above the chorus; written once, it comes after every verse.' : 'Latin or Russian letters. SH, ZH, X as in “loch”; an accent (а́) marks the stress.';
+}
+$('#phrase').onchange = () => { if (talk) speak(false); pick(); };
+$('#text').oninput = () => { const p = phrase(), t = $('#text').value; kept.set(p.name, t === written(p) || !t.trim() ? null : t); };
+$('#phrases').onsubmit = e => { e.preventDefault(); const p = phrase(), t = $('#text').value; if (p.data.notes) say(t, p.data); else if (!(t.trim() || written(p))) note('There are no words yet: paste them into the field first.'); else say(t.trim() ? t : written(p)); };
+$('#text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || !phrase().data.notes && !phrase().data.hint && !e.shiftKey)) { e.preventDefault(); $('#phrases').requestSubmit(); } };
+addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('select, textarea')) return; const l = e.code.replace('Key', ''); if (KEYS[l]) { if (!e.repeat) shut(l); e.preventDefault(); } else if (LETTERS.includes(l)) { if (!e.repeat) down(l); e.preventDefault(); } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.target.matches('input, canvas')) { wish.pitch = clamp(wish.pitch * 2 ** ((e.key === 'ArrowUp' ? 1 : -1) / 12), ...KNOBS[0].range()); shown(); e.preventDefault(); } });
 addEventListener('keyup', e => { const l = e.code.replace('Key', ''); if (KEYS[l]) open(l); else up(l); }); addEventListener('blur', () => { for (const l of [...held]) up(l); });
 $('#keep').onclick = e => { keep = !keep; e.currentTarget.setAttribute('aria-pressed', String(keep)); speak(keep); };
 { const c = $('#pad'), go = e => { const r = c.getBoundingClientRect(); at = [clamp((e.clientX - r.left) / r.width, .03, .97), clamp((e.clientY - r.top) / r.height, .05, .95)]; speak(true, between(...at)); }; c.onpointerdown = e => { c.setPointerCapture(e.pointerId); go(e); }; c.onpointermove = e => { if (c.hasPointerCapture(e.pointerId)) go(e); }; c.onpointerup = c.onpointercancel = () => { if (!keep) speak(false); }; }
@@ -159,14 +167,14 @@ document.querySelectorAll('#looks button').forEach(b => b.onclick = () => { body
 document.querySelectorAll('[data-s]').forEach(i => i.onchange = () => { if (body) body.show[i.dataset.s] = i.checked; });
 for (const [t, v] of [['Real time', 1], ['1/20', 1 / 20], ['1/100', 1 / 100], ['1/500', 1 / 500], ['1/2000', 1 / 2000]]) { const b = document.createElement('button'); b.textContent = t; b.setAttribute('aria-pressed', String(v === 1)); $('#speeds').append(b); b.onclick = () => { press($('#speeds'), b); speed = v; if (v === 1) { now = made; if (ctx) heardFrom = ctx.currentTime + .08 - made / FS; note(''); } else note('Slow motion is silent. Hold a vowel, use “Keep sounding” or let it say a word to see it at work.'); }; }
 $('#vol').oninput = volume; $('#room').onchange = () => { sound(); room(); };
-let rooms = [], songs = [];
+let rooms = [], phrases = [];
 function choose(i) { voice = voices[i].data; restart(); Object.assign(wish, { on: false, pitch: voice.pitch, push: voice.push, gap: voice.gap ?? 0, body: voice.body ?? .25 }); keep = false; $('#keep').setAttribute('aria-pressed', 'false'); body?.setup(voice); shown(); first(); }
 // one still picture before anybody speaks
 async function first() { const mine = epoch; try { const b = await link.voice({ voice, over: 2, wish: { shape: { A: 1 }, on: false }, n: 4800, film: 4800 }), h = new DataView(b).getUint32(0, true), s = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, h))), x = new Float32Array(b, Math.ceil((4 + h) / 4) * 4); if (mine === epoch && !film.length) film.push({ at: 0, s, x: x.subarray(3 * 4800) }); } catch (e) { note(String(e.message || e)); } }
 (async () => {
   try {
-    [voices, rooms, songs] = await Promise.all([link.voices(), link.environments(), link.songs()]);
-    $('#song').innerHTML = songs.map((s, i) => `<option value="${i}">${s.data.title ?? s.name}</option>`).join('');
+    [voices, rooms, phrases] = await Promise.all([link.voices(), link.environments(), link.phrases()]); phrases.push(OWN);
+    $('#phrase').innerHTML = phrases.map((p, i) => `<option value="${i}">${p.data.title ?? p.name}</option>`).join(''); pick();
     $('#who').innerHTML = voices.map((v, i) => `<option value="${i}">${v.data.title ?? v.name}</option>`).join(''); $('#who').onchange = e => choose(+e.target.value);
     $('#room').innerHTML = '<option value="0">None: the mouth alone</option>' + rooms.map((r, i) => `<option value="${i + 1}">${r.data.title ?? r.name}</option>`).join('');
     choose(0); const b = $('#looks button'); press($('#looks'), b); body?.look('head'); requestAnimationFrame(frame);

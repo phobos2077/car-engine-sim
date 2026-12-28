@@ -10,7 +10,7 @@ const ENGINES: &[(&str, &str)] = inside!("engines": "bigblock_mufflers" "fastbac
 const ENVIRONMENTS: &[(&str, &str)] = inside!("environments": "cabin" "desert" "engine_bay" "garage" "open" "street");
 const GUNS: &[(&str, &str)] = inside!("guns": "shotgun" "revolver" "m16");
 const VOICES: &[(&str, &str)] = inside!("voices": "man" "woman");
-const SONGS: &[(&str, &str)] = inside!("songs": "anthem_russia");
+const PHRASES: &[(&str, &str)] = inside!("phrases": "anthem_ussr" "alphabet_russian" "hello" "mama" "grass" "sasha" "karl" "cuckoo" "family");
 const SCENARIOS: &[(&str, &str)] = inside!("scenarios": "blips" "check_1750" "check_idle" "crackle" "cruise" "idle" "limiter" "overrun" "pull" "startup" "stop" "sweep");
 
 pub const PAGES: &[(&str, &str)] = &[
@@ -25,7 +25,7 @@ pub fn page(name: &str) -> Option<&'static str> {
     PAGES.iter().find(|p| p.0 == name).map(|p| p.1)
 }
 pub fn built_in(kind: &str) -> &'static [(&'static str, &'static str)] {
-    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, "voices" => VOICES, "songs" => SONGS, _ => SCENARIOS }
+    match kind { "engines" => ENGINES, "environments" => ENVIRONMENTS, "guns" => GUNS, "voices" => VOICES, "phrases" => PHRASES, _ => SCENARIOS }
 }
 
 /// `name`: JSON text, a path ending in .json, or a name in the own folder or in the program.
@@ -39,7 +39,10 @@ pub fn load(kind: &str, name: &str) -> Result<Json, String> {
         (_, Some(f)) => f.1.to_string(),
         (Err(e), None) => return Err(format!("{}: {e}; built in: {}", own.display(), built_in(kind).iter().map(|f| f.0).collect::<Vec<_>>().join(", "))),
     };
-    Json::parse(&text).map_err(|e| format!("{name}: {e}"))
+    let mut j = Json::parse(&text).map_err(|e| format!("{name}: {e}"))?;
+    // words of a song may lie beside it as plain text
+    if kind == "phrases" { if let Ok(t) = std::fs::read_to_string(own.with_extension("txt")) { j.set("words", Json::Str(t))?; } }
+    Ok(j)
 }
 
 /// All of them by name, in their `order`. Own files that cannot be read are named on the console.

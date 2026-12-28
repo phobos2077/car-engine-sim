@@ -287,15 +287,16 @@ fn r_beats() {
 
 #[test]
 fn songs_are_in_tune_and_breath_lasts() {
-    let song = Json::parse(include_str!("../songs/anthem_russia.json")).unwrap();
+    let song = Json::parse(include_str!("../phrases/anthem_ussr.json")).unwrap();
     std::thread::scope(|s| for who in ["man", "woman"] { let song = &song; s.spawn(move || {
         let j = data(who);
         let mut v = Voice::new(&j, 2, 1).unwrap();
-        v.sing(song, "").unwrap();
+        // twice through, so that the breath must be won back
+        v.sing(song, &vec!["la"; 180].join(" ")).unwrap();
         // the last line: lowest and highest are known
         let mut sung = vec![];
         let ends = v.left();
-        assert!((60.0..90.0).contains(&ends), "{ends} s");
+        assert!((130.0..180.0).contains(&ends), "{ends} s");
         let mut last = vec![];
         while v.left() > 0.0 {
             let x = v.block(960);

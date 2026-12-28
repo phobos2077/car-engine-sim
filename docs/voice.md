@@ -47,13 +47,13 @@ The woman's A was fitted between the reference's held and short vowels and to us
 M N L R V Z ZH B D G, voiceless F S SH X (as in "loch") H P T K. Each is a few numbers under `consonants` in `voices/*.json`: place, opening left, length of the narrowing, soft palate, how far the folds part, how long. Places and lengths began as Story's fits to pictures of an adult's mouth (2005, table I); S, SH and K lie further back or move, after the comparison below. The vowel stays underneath: while the lips are shut the tongue is already on its way to the next vowel, and K and G shut further forward before I than before U.
 
 - **M, N**: mouth shut, soft palate open; the sound leaves by the nose. Three hollows in the bone (`nose.sinuses`: hole, length, volume) swallow what lies between 400 and 1500 Hz, without them M and N sound like L. Nose and hollows are fitted to the hum of the reference, not measured on a person.
-- **V, Z, L and others at the start of a word** are timed from the voice, about 0.1 s after the breath starts; before, VA was heard as A.
+- **V, Z, L and others at the start of a word**: the folds close first, then the breath comes, and the sound is timed from the voice, about 0.1 s later. With the breath first VA begins as FA. V itself has only a weak hiss, 20 to 30 dB below the vowel.
 - **B, D, G**: shut with the folds together. The throat gives way (`swell`), so the voice hums on until the pressures are equal.
-- **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added.
+- **P, T, K**: the folds part when the mouth is shut; the puff when it opens is the pressure behind it, nothing is added. On its way shut a stop is given no hiss, as none is heard in recordings.
 - **S, SH, F, X**: folds apart, the breath hisses in the slit. Z, ZH, V: the same with voice.
 - **R**: the tip of the tongue beats 22 times per second, two or three beats, gaps of about 25 ms and 25 to 30 dB as in the reference. The beat is given, it does not come from the breath.
 
-`speech.rs` turns letters, Latin or Russian, into orders with times: pronunciation is as written (SH, ZH, CH, Y), melody falls slowly over a word, words are apart. It is no speech synthesis from text: no stress, no spelling rules.
+`speech.rs` turns text into orders with times. Latin letters are read as written (SH, ZH, CH, Y). Russian is read by rule: voiced consonants lose their voice at the end of a word and before voiceless ones, the endings -ого, -его, -тся, silent letters, a glide before Е Ё Ю Я, Ы after Ж Ш Ц. With an accent (а́) or Ё the stress is known: the stressed vowel is longer and higher, О without stress is A, Е nearly I. There is no dictionary, so without accents all vowels are equal. Words flow into each other up to a comma or stop, and sentences are faster than single words.
 
 Compared with the Qwen3-TTS voices (`tools/voice_refs.py` makes the vowels):
 
@@ -61,19 +61,26 @@ Compared with the Qwen3-TTS voices (`tools/voice_refs.py` makes the vowels):
 |---|---|---|
 | Hiss above 2 kHz against the vowel A, man: S, SH, F, X, Z, ZH | -8, -6, -22, -22, -10, -10 dB | -7, -6, -22, -22, -10, -11 dB |
 | the same, woman | -8, -2, -17, -18, -11, -6 dB | -4, -3, -21, -18, -15, -16 dB |
-| 24 English words, a recogniser (Whisper small.en) chooses the likeliest of the 24 | 23 man, 24 woman | 22 man, 24 woman |
-| MA, NA, LA, VA, RA, chosen among the five | 5 and 5 | 5 man, 4 woman (M taken for N) |
+| 24 English words, a recogniser (Whisper small.en) chooses the likeliest of the 24 | 23 man, 24 woman | 21 man, 24 woman |
+| MA, NA, LA, VA, RA, chosen among the five | 5 and 5 | 5 man, 5 woman |
 | the same words, the recogniser writes down what it hears | 16 man, 17 woman | 5 man, 4 woman (before M, N, V and R were corrected) |
 
-In the choice every word's own likelihood is taken out; without that it is 18 and 20 for the simulation. Written down freely most words came out as neighbours ("sheep" for ship, "take it" for ticket, "toffee" for coffee). With a hint which words are possible it is mostly right, without one mostly not.
+In the choice every word's own likelihood is taken out; without that it is 19 and 21 for the simulation. Written down freely most words came out as neighbours ("sheep" for ship, "take it" for ticket, "toffee" for coffee). With a hint which words are possible it is mostly right, without one mostly not.
 
-## Songs
+## Phrases and songs
 
-`songs/*.json`: `bpm`, `notes` and `words`. "G4/.5 C5 D5/.5~C5/.5 ," is name, octave and beats (1 if left out); `~` slurs notes to one syllable, a comma is a breath, `-/1` a rest. `low` places the lowest note against the voice's own pitch, `sings` in the voice's file moves all songs for it. `engine_sim sing anthem_russia --words "..."`, or **Song** on the page.
+`phrases/*.json`, **Phrase** on the page, `engine_sim phrase karl` on the command line. `say` is spoken: the Russian alphabet ("Ж=жэ" shows the first and says the second, _ joins two words) and a few sentences. `notes` make it a song:
 
-Every vowel falls on its beat, the consonants just before it; every note takes one syllable, a word without a vowel leans on the next. One syllable alone is sung on all notes, more verses than the melody has start it again. Between lines the singer takes a deep breath and the beat waits a quarter of a second. Held notes get a small vibrato. The singer knows how the own folds answer at every pitch (`practised`) and corrects the rest by ear, once the pitch has stopped sliding.
+- "G4/.5 C5 D5/.5~C5/.5 , |": name, octave and beats (1 if left out), `~` slurs notes to one syllable, a comma is a breath, `-/1` a rest, `|` ends a line of text.
+- `bpm`; `low`: the lowest note against the voice's own pitch, `sings` in the voice's file moves all songs for it; `pause`: seconds the beat waits for a breath; `scoop`, `fall`: half tones by which notes are reached from below and left downwards; `chorus`: how many lines the verse has.
 
-First song: the anthem of Russia (music: Alexander Alexandrov, 1939), melody after the score in the Hungarian Wikipedia's article on the Soviet anthem. The words are not in the file: it sings "la" until words are given.
+**Words.** Paste the whole text: a line of text goes to a line of the melody, one syllable to a note, vowels on the beat. With too few syllables short notes are slurred, with too many long ones split, so that a line never moves the next. "Припев" or "Chorus" above a part names it; written once it is sung after every verse. The longest note of a word has its stress, a written О elsewhere is an A. All in one line runs on over the melody, one syllable alone is sung on all notes. The page keeps the words in the browser; for the command line use `--words text.txt`, or put them beside the song (`phrases/anthem_ussr.txt`).
+
+The singer knows how the own folds answer at every pitch (`practised`) and corrects the rest by ear once the pitch has stopped sliding. Held notes get a small vibrato.
+
+The anthem of the Soviet Union (music: Alexander Alexandrov, 1939) follows the score in the Hungarian Wikipedia's article on it. Its words are not in the file.
+
+`"private": true` keeps a phrase out of the published site. Songs under copyright belong there and not into git.
 
 | 98 notes | Man | Woman |
 |---|---|---|
@@ -97,7 +104,7 @@ Above about 400 Hz the woman's folds jump, hence her lower key.
 | M: mouth silent, nose sounds; P: both silent, then voice again | 40 dB below the vowel and more |
 | S sharper than SH, both sharper than L | yes, both voices |
 | Hum of M and N low, L not; voice before the mouth opens in VA, LA, MA, NA, ZA; R beats at least twice | yes, both voices |
-| The anthem: highest, lowest, last note, air for all of it | within 3, 5 and 2 %, never empty |
+| The anthem twice: highest, lowest, last note, air for all of it | within 3, 5 and 2 %, never empty |
 | All 18 consonants after and before all five vowels, both voices, both grids | no break, voice to the end |
 | 60 wild orders in a row, both voices, both grids | no break |
 

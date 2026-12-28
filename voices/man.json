@@ -22,7 +22,7 @@
     "S": {"area": 0.07, "at": 0.864, "early": 0.03, "gap": 2.0, "hiss": 0.007, "hits": 0.965, "range": 0.18, "secs": 0.15, "skew": 0.7, "tone": 6000},
     "SH": {"area": 0.1, "at": 0.739, "early": 0.03, "gap": 2.0, "hiss": 0.007, "hits": 0.95, "range": 0.25, "secs": 0.15, "skew": 0.5, "tone": 3500},
     "T": {"at": 0.875, "early": 0.0, "gap": 1.2, "hiss": 0.02, "much": 1.3, "range": 0.136, "secs": 0.13, "skew": 1.1},
-    "V": {"area": 0.06, "at": 0.966, "gap": 0.1, "hiss": 0.02, "hits": 1.0, "range": 0.09, "secs": 0.085},
+    "V": {"area": 0.06, "at": 0.966, "hiss": 0.008, "hits": 1.0, "range": 0.09, "secs": 0.085},
     "X": {"area": 0.13, "at": 0.67, "early": 0.03, "follow": 0.09, "gap": 2.0, "hiss": 0.006, "hits": 0.75, "much": 1.0, "range": 0.2, "secs": 0.14, "skew": 1.5, "tau": 0.016, "tone": 800},
     "Z": {"area": 0.09, "at": 0.864, "gap": 0.12, "hiss": 0.035, "hits": 0.965, "range": 0.18, "secs": 0.12, "skew": 0.7, "swell": 0.25, "tone": 6000},
     "ZH": {"area": 0.12, "at": 0.739, "gap": 0.12, "hiss": 0.03, "hits": 0.95, "range": 0.25, "secs": 0.12, "skew": 0.5, "swell": 0.25, "tone": 3500}
