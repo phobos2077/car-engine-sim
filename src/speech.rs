@@ -173,10 +173,10 @@ fn cyrillic(w: &str, lean: bool, vowels: &[String], closes: &[Sound]) -> Result<
             'Э' => say(&mut o, false, "E", way),
             'Ы' => say(&mut o, false, "Ы", way),
             'И' => say(&mut o, before == Some('Ь'), if hard { "Ы" } else { "I" }, way),
-            // without stress it is nearly an I, but not at the end of a word
+            // without stress it lies between I and E, but not at the end of a word
             'Е' => {
                 if !glide && !hard && (way != Way::Weak || i + 1 == v.len()) { o.push(Part::Vowel("I".into(), Way::Soft)); }
-                say(&mut o, glide, if way == Way::Weak && !glide && i + 1 < v.len() { if hard { "Ы" } else { "I" } } else if hard { "E" } else { "Je" }, way)
+                say(&mut o, glide, if way == Way::Weak && !glide && i + 1 < v.len() { if hard { "Ы" } else { "ɪ" } } else if hard { "E" } else { "Je" }, way)
             }
             'Ё' => say(&mut o, !before.is_some_and(|b| "ЖШЧЩ".contains(b)), "O", way),
             'Ю' => say(&mut o, !before.is_some_and(|b| "ЖШЧЩ".contains(b)), "U", way),
@@ -233,9 +233,18 @@ fn read(text: &str, vowels: &[String], closes: &[Sound]) -> Result<Vec<Word>, St
         Ok(())
     };
     let mut w = String::new();
-    for c in text.to_uppercase().chars() {
+    let all: Vec<char> = text.to_uppercase().chars().collect();
+    let mut quote = false;
+    for (k, &c) in all.iter().enumerate() {
+        let mark = |c: char| "'`\u{b4}\u{2bc}\u{2018}\u{2019}".contains(c);
+        if mark(c) {
+            // де'вочки: an apostrophe after a vowel is an accent too, unless it closes a quotation
+            let inside = all.get(k + 1).is_some_and(|&n| n.is_alphabetic() || mark(n));
+            if quote && !inside { quote = false; } else if w.is_empty() { quote = inside; }
+            else if w.chars().last().is_some_and(|l| VOWELS.contains(l)) { w.push(STRESS); continue; }
+        }
         if c.is_alphanumeric() || c == STRESS || "-=_".contains(c) { w.push(c); continue; }
-        let stop = c == '\n' || !(c.is_whitespace() || "\"'\u{ab}\u{bb}\u{201c}\u{201d}\u{201e}()".contains(c));
+        let stop = c == '\n' || !(c.is_whitespace() || "\"'`\u{b4}\u{2bc}\u{2018}\u{2019}\u{ab}\u{bb}\u{201c}\u{201d}\u{201e}()".contains(c));
         // a dash between two words is a pause too
         let dash = !w.is_empty() && w.chars().all(|c| c == '-');
         take(&w, &mut words, stop)?;
@@ -680,8 +689,8 @@ mod tests {
     #[test]
     fn russian_is_read_as_spoken() {
         for (w, s) in [("мама", "M A M A"), ("го\u{301}род", "G O R A T"), ("вода\u{301}", "V A D A"), ("нора", "N O? R A"), ("ёж", "Y O SH"), ("счастье", "SH A S T Y Je"), ("моего", "M A Y Je V O"), ("много", "M N O G A"),
-            ("лодка", "L O? T K A"), ("просьба", "P R O? Z B A"), ("учится", "U T SH I T S A"), ("что", "SH T O"), ("жена\u{301}", "ZH Ы N A"), ("солнце", "S O N T S E"), ("в лесу\u{301}, к дому", "V L I S U, | G D O? M U"), ("Ж=жэ", "ZH E"),
-            ("шесть", "SH E S T"), ("дворе\u{301}", "D V A R ' Je"), ("мо\u{301}ре", "M O R ' Je"), ("нет, это", "N ' Je T, | E T A"), ("chat cat", "T SH A T | K A T"), ("да - нет", "D A, | N ' Je T"), ("мы\nон", "M Ы, | O N"), ("объём", "A B Y O M"), ("в этом", "V E T A M"), ("сегодня хорошо", "S I V O D N Y A | X A R A SH O"), ("электричка", "E L ' Je K T R I T SH K A"), ("la-la", "L A L A")] {
+            ("лодка", "L O? T K A"), ("просьба", "P R O? Z B A"), ("учится", "U T SH I T S A"), ("что", "SH T O"), ("жена\u{301}", "ZH Ы N A"), ("солнце", "S O N T S E"), ("в лесу\u{301}, к дому", "V L ɪ S U, | G D O? M U"), ("Ж=жэ", "ZH E"),
+            ("шесть", "SH E S T"), ("дворе\u{301}", "D V A R ' Je"), ("дворе'", "D V A R ' Je"), ("го'род", "G O R A T"), ("го’род", "G O R A T"), ("'нора'", "N O? R A"), ("'нора''", "N A R A"), ("на горе', да", "N A | G A R ' Je, | D A"), ("мо\u{301}ре", "M O R ' Je"), ("нет, это", "N ' Je T, | E T A"), ("chat cat", "T SH A T | K A T"), ("да - нет", "D A, | N ' Je T"), ("мы\nон", "M Ы, | O N"), ("объём", "A B Y O M"), ("в этом", "V E T A M"), ("сегодня хорошо", "S ɪ V O D N Y A | X A R A SH O"), ("электричка", "E L ' Je K T R I T SH K A"), ("la-la", "L A L A")] {
             assert_eq!(sounds_of(w).trim_end_matches(','), s, "{w}");
         }
     }

@@ -338,7 +338,7 @@ impl Voice {
                 Order::On(b) => self.wish.on = b,
                 // Ы lies between I and the mouth at rest
                 // (a written Е after a soft consonant is closer than Э)
-                Order::Vowel(v) => self.wish.shape = match v.as_str() { "Ы" => vec![("I".into(), 0.55), ("neutral".into(), 0.45)], "ə" => vec![("neutral".into(), 0.6), ("A".into(), 0.4)], "Je" => vec![("E".into(), 0.75), ("I".into(), 0.25)], _ => vec![(v, 1.0)] },
+                Order::Vowel(v) => self.wish.shape = match v.as_str() { "Ы" => vec![("I".into(), 0.55), ("neutral".into(), 0.45)], "ə" => vec![("neutral".into(), 0.6), ("A".into(), 0.4)], "Je" => vec![("E".into(), 0.75), ("I".into(), 0.25)], "ɪ" => vec![("I".into(), 0.5), ("E".into(), 0.5)], _ => vec![(v, 1.0)] },
                 Order::Close(c) => self.wish.close = c,
                 Order::Apart(x) => self.apart = x,
                 Order::Tune(x) => {

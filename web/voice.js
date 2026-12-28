@@ -124,7 +124,7 @@ const OWN = { name: 'own', data: { title: 'Own words', say: 'MAMA PAPA LIMONADA'
 const phrase = () => phrases[+$('#phrase').value] ?? OWN, written = p => p.data.notes ? (p.data.words === 'LA' ? '' : p.data.words ?? '') : p.data.say ?? '';
 function pick() {
   const p = phrase(), sung = !!p.data.notes, t = $('#text'); t.value = kept.get(p.name) ?? written(p); t.rows = sung || p.data.hint ? 4 : 1; t.placeholder = p.data.hint ? p.data.hint : sung ? 'Paste the words of the song here, line by line; they are kept. Empty: la la la' : 'Latin or Russian letters';
-  $('#play').textContent = sung ? 'Sing' : 'Say it'; $('#how').textContent = sung ? 'One line of text for every line of the melody. “Припев” or “Chorus” above the chorus; written once, it comes after every verse.' : 'Latin or Russian letters. SH, ZH, X as in “loch”; an accent (а́) marks the stress.';
+  $('#play').textContent = sung ? 'Sing' : 'Say it'; $('#how').textContent = sung ? 'One line of text for every line of the melody. “Припев” or “Chorus” above the chorus; written once, it comes after every verse.' : 'Latin or Russian letters. SH, ZH, X as in “loch”; an accent (а́ or а\') marks the stress.';
 }
 $('#phrase').onchange = () => { if (talk) speak(false); pick(); };
 $('#text').oninput = () => { const p = phrase(), t = $('#text').value; kept.set(p.name, t === written(p) || !t.trim() ? null : t); };
