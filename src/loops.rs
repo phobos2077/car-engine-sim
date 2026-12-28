@@ -184,8 +184,12 @@ pub fn write_set(eng: &Json, out: &Path, shots: &[(String, Json)], threads: usiz
     }
     for (i, set) in SETS.iter().enumerate() {
         // where files are levelled by loudness, the end of the catch is as loud as the idle loop it hands over to
-        let level = if i == 0 && e.f_or("loops.inside_range", 0.0) > 0.0 { rows[0].1[i].0 } else { starter.catch[i].0 };
-        g += &format!("\t&\"{set}_catch\": Vector2({:.1}, {:.1}),\n", level, starter.catch[i].1);
+        // with and without its deep bass: half of what the two ways of weighing differ
+        let (level, file) = if i == 0 && e.f_or("loops.inside_range", 0.0) > 0.0 {
+            let k = rows[0].1[i];
+            (k.0, starter.catch[i].1 + 0.5 * ((starter.catch_a[i] - idle[i].1) - (starter.catch[i].1 - k.1)))
+        } else { starter.catch[i] };
+        g += &format!("\t&\"{set}_catch\": Vector2({:.1}, {:.1}),\n", level, file);
     }
     g += "}\n";
     for (name, what, v) in [("STARTER", "the cranking engine: (A-weighted level at the listening place, A-weighted level of the file)", &starter.crank), ("IDLE_A", "the same of the idle loop off the throttle", &idle)] {

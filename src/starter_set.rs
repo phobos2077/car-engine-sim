@@ -22,6 +22,8 @@ pub struct Table {
     pub crank: Vec<(f64, f64)>,
     /// per set: (dB SPL, dBFS) of the settled idle at the end of `*_catch`
     pub catch: Vec<(f64, f64)>,
+    /// the same end, A-weighted (dBFS)
+    pub catch_a: Vec<f64>,
     pub begin: usize,
     pub end: usize,
     pub rpm: f64,
@@ -181,7 +183,7 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
     let true_level: Vec<f64> = truth.iter().map(|x| spl(&piece(&piece(x, from, 3.8, 0.004, 0.4), 2.3, 1.0, 0.0, 0.0))).collect();
     let catch: Vec<Vec<Vec<f32>>> = truth.into_iter().enumerate().map(|(k, x)| piece(&for_the_ear(eng, k, x), from, 3.8, 0.004, 0.4)).collect();
 
-    let mut table = Table { crank: vec![], catch: vec![], begin: i0, end: i0 + n, rpm };
+    let mut table = Table { crank: vec![], catch: vec![], catch_a: vec![], begin: i0, end: i0 + n, rpm };
     for (i, set) in SETS.iter().enumerate() {
         let g = 0.89 / peak(&[&crank[i], &given[i], &release[i]]);
         write_wav(out, &format!("{set}_crank"), &crank[i], g)?;
@@ -194,6 +196,7 @@ pub fn write(eng: &Json, out: &Path) -> Result<Table, String> {
         write_wav(out, &format!("{set}_catch"), &catch[i], g)?;
         let tail = piece(&catch[i], 2.3, 1.0, 0.0, 0.0);
         let r = (tail.iter().map(|c| dsp::rms(c).powi(2)).sum::<f64>() / tail.len() as f64).sqrt().max(1e-9);
+        table.catch_a.push(a_weighted(&tail, g, 48e3).1);
         table.catch.push((true_level[i], file_level(eng, i, &tail, g, 48e3, 20.0 * (r * g as f64).log10())));
     }
     Ok(table)
