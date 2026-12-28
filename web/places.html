@@ -59,7 +59,7 @@ a { color: #ffb27a; }
   <div id="places"></div>
   <h2>Numbers</h2>
   <table id="now"><tbody></tbody></table>
-  <p class="soft">Quiet sounds also play quieter, by a little less than half of the real difference.</p>
+  <p class="soft">Played at a fixed recording level, chosen for the kind of sound: farther is quieter, and what is louder is cut off as in a real recording.</p>
   <p class="soft">Echo of the place: the time a loud sound takes to fall by 60 dB, measured on its first 25 dB.</p>
   <div id="inside" hidden>
     <h2>In the barrel</h2>
@@ -76,7 +76,9 @@ a { color: #ffb27a; }
     <div class="seg" id="speeds" role="group" aria-label="Speed of the picture"></div>
     <button id="listen" class="main">Listen</button><button id="dry">Without echoes</button>
     <label class="c">Volume <input type="range" id="vol" min="0" max="1" step=".01" value=".6"></label>
-    <label class="c">Played <select id="true"><option value="1">as the ear hears it at full loudness</option><option value="2">natural tone, echoes lifted</option><option value="0">unchanged</option></select></label>
+    <label class="c">Played <select id="true"><option value="1">as the ear hears it at full loudness</option><option value="0">as a microphone takes it</option></select></label>
+    <label class="c" title="Louder than this is cut off, as in a real recording. Lower: louder echoes, more distortion.">Recording clips at <input type="range" id="clip" min="70" max="160" step="1" value="118"> <span id="clipped"></span></label>
+    <label class="c" title="Scale to the loudest moment instead: nothing is cut off, every detail stays, but a bang plays fainter."><input type="checkbox" id="norm"> Normalize</label>
   </div>
   <canvas id="time" aria-label="Sound at the ear over time; drag to move through it"></canvas>
   <div class="key"><span><i style="background:#ecebe6"></i>direct</span><span><i style="background:#f0a04c"></i>one bounce</span><span><i style="background:#d9583f"></i>two or more</span><span><i style="background:#6fb7e6"></i>bushes, ledges, posts (waves drawn 5 x stronger)</span><span id="clock"></span></div>

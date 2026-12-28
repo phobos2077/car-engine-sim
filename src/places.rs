@@ -154,25 +154,6 @@ fn render(hits: &[Hit], up: usize, n: usize, with: Option<&(Vec<f64>, Vec<f64>)>
     a.truncate(n / up);
     a.iter().map(|v| v / m as f64).collect()
 }
-/// Tone as in life, but loud and quiet moved to half their distance and the sharpest peak flattened, as every recording of a shot
-/// has it. `d` (without echoes) gets the same change as `x`.
-fn press(x: &[f32], d: &[f32]) -> (Vec<f32>, Vec<f32>) {
-    let (w, keep) = (96, (-1.0 / (0.02 * FS)).exp());
-    let mut sum = 0.0;
-    let near: Vec<f64> = (0..x.len() + w / 2).map(|i| {
-        if let Some(v) = x.get(i) { sum += (*v as f64).powi(2); }
-        if i >= w { if let Some(v) = x.get(i - w) { sum -= (*v as f64).powi(2); } }
-        (sum.max(0.0) / w as f64).sqrt()
-    }).collect();
-    let mut a = 1e-9f64;
-    let level: Vec<f64> = near[w / 2..].iter().map(|v| { a = v.max(a * keep).max(1e-9); a }).collect();
-    let top = level.iter().fold(1e-9f64, |a, v| a.max(*v));
-    let gain = |y: &[f32]| -> Vec<f32> { y.iter().zip(&level).map(|(v, l)| (*v as f64 * (top / l).sqrt()) as f32).collect() };
-    let (mut x, mut d) = (gain(x), gain(d));
-    let c = x.iter().fold(1e-9f32, |a, v| a.max(v.abs())) * 0.126;
-    x.iter_mut().chain(d.iter_mut()).for_each(|v| *v = c * (*v / c).tanh());
-    (x, d)
-}
 fn spectrum(x: &[f32], n: usize) -> (Vec<f64>, Vec<f64>) {
     let m = n.next_power_of_two();
     let mut a: Vec<f64> = (0..m).map(|i| if i < n { x.get(i).map_or(0.0, |&v| v as f64) } else { 0.0 }).collect();
@@ -362,7 +343,7 @@ fn from_pellets(p: &Place, g: &Gun, j: &Json, s: &Shot, src: V, ear: V, marks: &
 fn num(v: f64) -> Json { if v.is_finite() { ((v * 1e5).round() / 1e5).into() } else { 0.0.into() } }
 fn nums(v: &[f64]) -> Json { Json::Arr(v.iter().map(|&v| num(v)).collect()) }
 
-/// Question: {environment, source, ear: [x, y, z], from: [x, y, z], speed, tilt, ground, true_ear}. `true_ear`: 1 = as the ear hears it, 2 = natural tone with less distance between loud and quiet. `source`: pulse, rifle, pistol,
+/// Question: {environment, source, ear: [x, y, z], from: [x, y, z], speed, tilt, ground, true_ear}. `true_ear`: 1 = as the ear hears it. Both kinds come in Pa; clipping is left to the player. `source`: pulse, rifle, pistol,
 /// revolver, drum, pot, grenade, or gun with its data in `gun` (muzzle at `from`, points along +z; `fired` 0 = the hammer falls on an empty shell; `part`: all, blast, gas or metal). Bullets fly along +z at the x and y of `from`. Answer: length of a JSON head (u32), the head,
 /// then f32 at 48 kHz: `n` samples of the whole sound (Pa), `n` without echoes, and both again as they are to be played.
 pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
@@ -505,14 +486,25 @@ pub fn answer(q: &Json) -> Result<Vec<u8>, String> {
     ]);
     let f = |x: &[f64]| x.iter().map(|&v| v as f32).collect::<Vec<f32>>();
     let (mut x, mut d) = (f(&all), f(&dry));
-    if q.f_or("true_ear", 0.0) == 2.0 {
-        (x, d) = press(&x, &d);
-    } else if q.f_or("true_ear", 0.0) > 0.0 {
-        // as loud as in life it would hurt: the balance the ear hears then, and its small bones that cannot follow the sharpest peak
-        let ear = |x: Vec<f32>| heard_after(&[x], 82.0, 0.62, release, true).remove(0);
+    if q.f_or("true_ear", 0.0) > 0.0 {
+        // the balance the ear hears at the true loudness, for playing at about 82 phon. Given back at the level of life (120 phon stay
+        // where they are), without the lowest bass: no speaker plays it, and it would only fill the room below the clipping
+        let ear = |x: Vec<f32>| -> Vec<f32> {
+            let mut x = heard_after(&[x], 82.0, 0.62, release, true).remove(0);
+            let k = 10f64.powf(38.0 / 20.0);
+            let c = (std::f64::consts::PI * 50.0 / FS).tan();
+            let a = 1.0 / (1.0 + std::f64::consts::SQRT_2 * c + c * c);
+            let (mut s, mut t) = (0.0, 0.0);
+            for v in x.iter_mut() {
+                let u = *v as f64 * k;
+                let o = a * u + s;
+                s = -2.0 * a * u - 2.0 * a * (c * c - 1.0) * o + t;
+                t = a * u - a * (1.0 - std::f64::consts::SQRT_2 * c + c * c) * o;
+                *v = o as f32;
+            }
+            x
+        };
         (x, d) = (ear(x), ear(d));
-        let c = x.iter().fold(1e-9f32, |a, v| a.max(v.abs())) * 0.2;
-        x.iter_mut().chain(d.iter_mut()).for_each(|v| *v = c * (*v / c).tanh());
     }
     let mut text = Json::obj(head).text().into_bytes();
     while text.len() % 4 != 0 { text.push(b' '); }

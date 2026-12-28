@@ -129,7 +129,7 @@ fn blast_has_its_parts() {
 fn gun_fires_everywhere() {
     let gun = files::load("guns", "shotgun").unwrap().text();
     for (name, e) in files::all("environments") {
-        let (h, x) = ask(&e, "gun", &format!(",\"true_ear\":2,\"gun\":{gun}")).unwrap();
+        let (h, x) = ask(&e, "gun", &format!(",\"true_ear\":1,\"gun\":{gun}")).unwrap();
         assert!(x.iter().all(|c| c.iter().all(|v| v.is_finite())) && h.f("peak") > 135.0 && h.f("peak") < 185.0, "{name} {}", h.f("peak"));
     }
 }
@@ -149,4 +149,19 @@ fn parts_of_a_shot() {
     let dry = get(",\"fired\":0");
     println!("all {:.0}, metal {:.0}, dry {:.0} dB", all.0.f("peak"), metal.0.f("peak"), dry.0.f("peak"));
     assert!(metal.0.f("peak") < all.0.f("peak") - 20.0 && dry.0.f("peak") < metal.0.f("peak") && dry.0.f("peak") > 80.0);
+}
+
+/// As the ear hears it: at the level of life, mostly sound that a speaker can play, and farther is quieter.
+#[test]
+fn ear_keeps_the_bang() {
+    let gun = files::load("guns", "shotgun").unwrap().text();
+    let e = files::all("environments").into_iter().find(|(n, _)| n == "desert").unwrap().1;
+    let get = |ear: &str| ask(&e, "gun", &format!(",\"true_ear\":1,\"gun\":{gun},\"ear\":{ear}")).unwrap().1[2].iter().map(|v| *v as f64).collect::<Vec<_>>();
+    let near = get("[0.3,1.7,1]");
+    let far = get("[60,1.65,-50]");
+    println!("near {:.0}, far {:.0} dB", db(most(&near)), db(most(&far)));
+    assert!(db(most(&near)) > 145.0 && db(most(&far)) < db(most(&near)) - 15.0);
+    // first difference: what is left without the bass
+    let (all, high) = near.windows(2).fold((0.0, 0.0), |a, w| (a.0 + w[1] * w[1], a.1 + (w[1] - w[0]).powi(2)));
+    assert!(high / all > 1e-3, "{}", high / all);
 }

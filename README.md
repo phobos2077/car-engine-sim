@@ -25,7 +25,7 @@ The page **Environments** (link at the top left) shows how sound travels in the 
 
 Every environment is a small file in `environments/`: walls, how much they throw back, bushes or ledges. A new file there appears in the list.
 
-The **shotgun** is calculated from the primer on: the powder burns, pushes the charge and the air before it through the barrel, the gas bursts out and partly burns on. "At the gun" shows the barrel cut open; use 1/5000 of real time. Barrel, powder, charge and the flaws of the metal can be changed; hammer, metal, gas and blast can be heard alone, also with an empty shell. Its data is `guns/shotgun.json`; more files there appear in the list of sources.
+The **shotgun** is calculated from the primer on: the powder burns, pushes the charge and the air before it through the barrel, the gas bursts out and partly burns on. "At the gun" shows the barrel cut open; use 1/5000 of real time. Barrel, powder, charge and the flaws of the metal can be changed; hammer, metal, gas and blast can be heard alone, also with an empty shell. Its data is `guns/shotgun.json`; more files there appear in the list of sources. Sounds play at a fixed recording level and what is louder clips, as in a real recording; "Normalize" scales to the loudest peak instead.
 
 ## Your own engine
 

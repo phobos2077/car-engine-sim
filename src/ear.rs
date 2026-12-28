@@ -15,9 +15,9 @@ pub fn level(b: usize, phon: f64) -> f64 {
     let a = 4.47e-3 * (10f64.powf(0.025 * phon) - 1.15) + (0.4 * 10f64.powf((TF[b] + LU[b]) / 10.0 - 9.0)).powf(AF[b]);
     10.0 / AF[b] * a.log10() - LU[b] + 94.0
 }
-/// The other way round, 0 to 120 phon.
-fn phon(b: usize, spl: f64) -> f64 {
-    let (mut lo, mut hi) = (0.0, 120.0);
+/// The other way round, 0 to `most` phon (the standard ends at 120; beyond, its formula is carried on).
+fn phon(b: usize, spl: f64, most: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, most);
     for _ in 0..24 {
         let m = 0.5 * (lo + hi);
         if level(b, m) < spl { lo = m } else { hi = m }
@@ -31,8 +31,9 @@ pub fn heard(x: &[Vec<f32>], target: f64, range: f64) -> Vec<Vec<f32>> {
     heard_after(x, target, range, 0.06, false)
 }
 /// `release` (s): how fast the ear lets go of a loud moment. Echoes behind a very short crack need less than the running engine.
-/// `never_up`: what is quieter than `target` in life stays as quiet.
-pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64, never_up: bool) -> Vec<Vec<f32>> {
+/// `fixed`: `target` stands for 120 phon in life instead of the loudest moment, so nothing is made as loud as anything else; what is
+/// quieter in life than it would play stays as quiet.
+pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64, fixed: bool) -> Vec<Vec<f32>> {
     let len = x[0].len();
     let win: Vec<f64> = (0..N).map(|i| 0.5 - 0.5 * (TAU * i as f64 / N as f64).cos()).collect();
     let frames = len / HOP + 5;
@@ -65,13 +66,13 @@ pub fn heard_after(x: &[Vec<f32>], target: f64, range: f64, release: f64, never_
         }
         l
     }).collect();
-    let loud: Vec<[f64; 29]> = levels.iter().map(|l| std::array::from_fn(|b| phon(b, l[b]))).collect();
+    let loud: Vec<[f64; 29]> = levels.iter().map(|l| std::array::from_fn(|b| phon(b, l[b], if fixed { 170.0 } else { 120.0 }))).collect();
     let mut tops: Vec<f64> = loud.iter().map(|l| l.iter().fold(0.0, |a: f64, &v| a.max(v))).collect();
     tops.sort_by(f64::total_cmp);
     let top = tops[((tops.len() - 1) as f64 * 0.995) as usize];
-    let target = if never_up { target.min(top) } else { target };
+    let top = if fixed { 120.0 } else { top };
     let gains: Vec<Vec<f64>> = levels.iter().zip(&loud).map(|(l, p)| {
-        let g: [f64; 29] = std::array::from_fn(|b| (level(b, (target + (p[b] - top) * range).clamp(0.0, 120.0)) - l[b]).clamp(-90.0, 20.0));
+        let g: [f64; 29] = std::array::from_fn(|b| (level(b, (target + (p[b] - top) * range).clamp(0.0, 120.0).min(p[b])) - l[b]).clamp(-90.0, 20.0));
         (0..=N / 2).map(|k| {
             let f = (k as f64 * bin).clamp(F[0], F[28]);
             let i = F.partition_point(|&v| v <= f).clamp(1, 28);

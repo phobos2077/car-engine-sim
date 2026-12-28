@@ -175,11 +175,16 @@ const setRun = v => { run = v; $('run').textContent = v ? 'Pause' : 'Run'; };
 
 // ---- finished sound
 let ctx, gain, playing = null;
+const OVER = 16, CUT = Float32Array.from({ length: 16385 }, (_, i) => { const v = (i / 8192 - 1) * OVER, a = Math.abs(v); return .9 * Math.sign(v) * (a < .8 ? a : 1 - .2 * Math.exp(-(a - .8) / .2)); });
+// level at which the recorder is full (dB), as somebody would set it for such a sound
+const FULL = { pulse: 110, rifle: 122, pistol: 124, revolver: 106, drum: 124, pot: 110, grenade: 104 };
+function level(v) { if (v) $('clip').value = v; $('clipped').textContent = `${$('clip').value} dB`; }
 function stopSound() { if (playing) { playing.node.onended = null; playing.node.stop(); playing = null; } }
 async function listen(which) {
   if (!got) return; ctx ??= new AudioContext({ sampleRate: RATE }); if (!gain) { gain = ctx.createGain(); gain.connect(ctx.destination); } gain.gain.value = +$('vol').value; await ctx.resume(); stopSound();
-  const x = got[which], b = ctx.createBuffer(1, x.length + 4800, RATE), o = b.getChannelData(0), k = .9 / got.loudest * 10 ** (-.45 * Math.max(0, 145 - got.peak) / 20); for (let i = 0; i < x.length; i++) o[i] = x[i] * k;
-  const node = ctx.createBufferSource(); node.buffer = b; node.connect(gain); const at = ctx.currentTime + .05; node.start(at); playing = { node, at, back: t, run }; node.onended = () => { playing = null; };
+  // like a recorder: a fixed level, and what is louder is cut off
+  const x = got[which], b = ctx.createBuffer(1, x.length + 4800, RATE), o = b.getChannelData(0), full = $('norm').checked ? x.reduce((a, v) => Math.max(a, Math.abs(v)), 1e-12) / .8 : 2e-5 * 10 ** (+$('clip').value / 20), k = 1 / (full * OVER); for (let i = 0; i < x.length; i++) o[i] = x[i] * k;
+  const node = ctx.createBufferSource(), cut = ctx.createWaveShaper(); cut.curve = CUT; cut.oversample = '4x'; node.buffer = b; node.connect(cut).connect(gain); const at = ctx.currentTime + .05; node.start(at); playing = { node, at, back: t, run }; node.onended = () => { playing = null; };
 }
 
 // ---- question and answer
@@ -194,7 +199,7 @@ async function question() {
 }
 function take(b) {
   const n = new DataView(b).getUint32(0, true), g = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), fresh = !got || got.source !== source || got.env !== env; g.source = source; g.env = env;
-  [g.all, g.dry, g.playAll, g.playDry] = [0, 1, 2, 3].map(i => new Float32Array(b, 4 + n + 4 * g.n * i, g.n)); g.loudest = g.playAll.reduce((a, v) => Math.max(a, Math.abs(v)), 1e-12); g.top = g.all.reduce((a, v) => Math.max(a, Math.abs(v)), 1e-12);
+  [g.all, g.dry, g.playAll, g.playDry] = [0, 1, 2, 3].map(i => new Float32Array(b, 4 + n + 4 * g.n * i, g.n)); g.top = g.all.reduce((a, v) => Math.max(a, Math.abs(v)), 1e-12);
   let last = g.n - 1; while (last > 960 && Math.abs(g.all[last]) < g.top * (g.shot ? 1.2e-4 : 6e-4)) last--; g.end = g.zero + Math.min(g.n, last + 960) / RATE;
   g.count = g.images.length; g.way = new Float32Array(IMG).fill(1); if (g.shot) g.images.forEach((q, i) => { g.way[i] = Math.abs(q[2] - g.from[2]) < 1e-3 || env.box[2][0] === null || Math.abs(((q[2] - g.from[2]) / (2 * (env.box[2][1] - env.box[2][0])) + 1e3) % 1 - .5) > .499 ? 1 : -1; }); g.img = new Float32Array(4 * IMG); g.images.forEach((q, i) => g.img.set(q.slice(0, 4), 4 * i)); if (g.bullet) g.img[0] = g.img[0] || g.bullet.x; if (g.bullet && g.bullet.mach <= 1) g.img.set([g.bullet.x, g.bullet.y, 0, 1]);
   // the small things that matter most for the picture
@@ -245,7 +250,7 @@ function places() { $('places').replaceChildren(); ['Right', 'Up', 'Back'].forEa
 function walls() { $('walls').replaceChildren(); SIDES.forEach((n, i) => { if (env.box[i >> 1][i & 1] === null) return; const l = env.low[i], h = env.high[i]; slider('walls', n, '', [0, .95, .01], Math.abs(l), v => { env.low[i] = Math.sign(l || 1) * v; env.high[i] = l ? Math.min(.95, h * v / Math.abs(l)) : v * .9; fits(); }); }); }
 const shoulder = () => { ear = from.map((v, i) => clamp(v + gun.head[i], ...reach(i))); };
 // another source: a gun comes with the shooter's ear and its own way of playing
-function pick(v) { const was = isGun(); source = v; if (isGun()) { gun = structuredClone(guns.find(g => 'gun:' + g.name === v).data); from[1] = clamp(1.5, ...reach(1)); if (env.view?.size < 3) from[2] = clamp(env.source[2], ...reach(2)); shoulder(); } else if (was) { ear = [...env.ear]; from = [...env.source]; } $('true').value = isGun() ? 2 : 1; }
+function pick(v) { const was = isGun(); source = v; if (isGun()) { gun = structuredClone(guns.find(g => 'gun:' + g.name === v).data); from[1] = clamp(1.5, ...reach(1)); if (env.view?.size < 3) from[2] = clamp(env.source[2], ...reach(2)); shoulder(); } else if (was) { ear = [...env.ear]; from = [...env.source]; } $('true').value = isGun() ? 0 : 1; level(isGun() ? 118 : FULL[v] ?? 118); }
 const through = () => env.low[4] === 0 && env.low[5] === 0;
 function fits() { for (const o of $('source').options) o.disabled = ['rifle', 'pistol', 'revolver'].includes(o.value) && !through(); }
 function enter(name) {
@@ -256,7 +261,7 @@ $('env').onchange = () => enter($('env').value);
 $('source').onchange = () => { pick($('source').value); if (isThing()) from[1] = env.source[1]; knobs(); places(); setRun(true); location.hash = `${$('env').value}/${source}`; ask(true); };
 $('looks').onclick = e => e.target.dataset.v && look(e.target.dataset.v);
 document.querySelectorAll('[data-s]').forEach(i => { i.onchange = () => { show[i.dataset.s] = i.checked; }; });
-$('run').onclick = () => { stopSound(); setRun(!run); }; $('listen').onclick = () => listen('playAll'); $('dry').onclick = () => listen('playDry'); $('vol').oninput = () => { if (gain) gain.gain.value = +$('vol').value; }; $('true').onchange = () => ask(true);
+$('run').onclick = () => { stopSound(); setRun(!run); }; $('listen').onclick = () => listen('playAll'); $('dry').onclick = () => listen('playDry'); $('vol').oninput = () => { if (gain) gain.gain.value = +$('vol').value; }; $('true').onchange = () => ask(true); $('norm').onchange = () => { $('clip').disabled = $('norm').checked; listen('playAll'); }; $('clip').oninput = () => level(); $('clip').onchange = () => listen('playAll');
 $('speeds').append(...SPEEDS.map(([v, n]) => { const b = document.createElement('button'); b.textContent = n; b.dataset.v = v; b.onclick = () => { speed = v; press('speeds', v); setRun(true); }; return b; })); press('speeds', speed);
 // double click on the ground: the ear goes there
 canvas.addEventListener('dblclick', e => {
