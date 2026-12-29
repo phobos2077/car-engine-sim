@@ -1,5 +1,9 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub mod air;
 pub mod blow;
 pub mod body;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cl;
 pub mod dsp;
 pub mod ear;
 pub mod engine;
@@ -29,3 +33,6 @@ pub mod starter_set;
 pub mod stream;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm;
+pub mod tyre;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod wind;

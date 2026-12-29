@@ -245,3 +245,20 @@ The gap's gas goes out as hot gas that needs room (`monopole`), then loses stren
 | `set` | any value of the gun or the place: `gun.<path>`, `place.<path>` |
 
 Keys beside `files` count for all files. The same keys on the command line (`--level 110 --set gun.barrel=0.4`) beat the recipe; without a recipe they make one shot. The place `open` is bare ground: a shot without echo.
+
+## Wind
+
+`engine_sim air <recipe.json>` lets air flow around and through a car, `engine_sim wind <recipe.json>` makes loops for a game out of it. A recipe names a glTF model, extra bodies (a driver), the box of air, the cell size and the microphones; an example is in the game this was made for.
+
+- **Flow and sound in one** (`src/air.rs`, `src/air.cl`): lattice Boltzmann, 19 directions, on the graphics card through OpenCL (part of the driver, looked up at run time). Flow and sound keep their true ratio of speeds, so the cabin resonates and eddies radiate without a separate acoustic model. Collision: BGK, recursively regularized to third order; eddies smaller than a cell act as viscosity (Smagorinsky, 0.12). Every cell a triangle touches is solid. The road moves with the wind. 20 cells at the edges fade into undisturbed air.
+- **What the cells cannot carry:** an eddy needs about 8 cells. With 18 mm and 32 m/s that ends at 270 Hz. Above it the spectrum goes on with -5.5 dB per octave band, and the hiss swells with the measured speed of the air at the rear edge of the window. The slope is fitted: turbulence theory gives -4 for pressure on a wall, more for what an edge radiates; a recording in a car with open windows has -5 to -7.
+- **Loops** are drawn from the spectra: the pressures at the ears are as random as plain noise (kurtosis 2.9 to 3.0). Below 160 Hz the whole cabin beats together (coherence between seats 0.7 to 0.9), above it the sound belongs to the windows.
+- **Limits:** the cabin is rigid and tight, a real one gives way and leaks: its throbbing at 25 to 30 Hz comes out about 14 dB too strong. Air outside the car's box is even, without gusts. The body heard from outside is a microphone 1.85 m from its middle, not a far field.
+
+Checks (`cargo test --release air -- --ignored`, needs a graphics card, under a minute): a wave runs through a duct at the speed of sound; a bar across the wind sheds vortices at 0.2 x speed / diameter.
+
+## Tyres
+
+`src/tyre.rs`: lugs and the grain of the road press on the tread as it rolls through the patch where it touches; the belt shakes, grooves and hollows shut in air and let it out, the wedge between tread and road amplifies like a horn. All of it repeats after whole turns, so it loops. Loops of all speeds have the same turns and samples: one playback rate keeps them in step.
+
+The strengths of shaking and pumping are set so that a car with coarse tyres has about 80 dB(A) at 7.5 m at 80 km/h, a few dB above the usual figure for road tyres. The spectrum from 1 to 8 kHz follows recordings of passing cars within a few dB. Not in it: gravel, wet roads, the pitch of a worn or studded tread.

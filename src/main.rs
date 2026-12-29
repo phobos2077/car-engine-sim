@@ -1,7 +1,7 @@
 use engine_sim::json::Json;
 use engine_sim::listen::{mix, stems, Listener, Place, Stem, FAR};
 use engine_sim::sim::{run, Grid, Take};
-use engine_sim::{dsp, files, loops, server, shots};
+use engine_sim::{air, dsp, files, loops, server, shots, wind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -14,6 +14,9 @@ const HELP: &str = "engine_sim: sound of an engine from its physics
   shots <recipe.json> [--out dir]    gunshots for games, as the recipe lists them -> out/shots/ (keys: docs/model.md 'Shots for games')
   shots --gun m16 --place street     one shot; also with a recipe, then for all its files: --from x,y,z --ear x,y,z (from the muzzle)
                                      --secs s --level dB --file name --set gun.barrel=0.4 --set place.secs=2
+  air <recipe.json> --speed 30 [--yaw 0] [--cell 0.018] [--settle s] [--secs s] --out name
+                                     flow of air around and through a car, on the graphics card (docs/model.md 'Wind')
+  wind <recipe.json> [--takes dir] [--out dir]   loops of wind and tyres for a game from such takes
   site <dir> <engine_sim.wasm>       writes the browser version (static files)
   export                             writes the built-in engines, scenarios, environments and guns as files to change
   measure <file.wav> ...             third-octave levels of recordings
@@ -132,6 +135,20 @@ fn cli() -> Result<(), String> {
             });
             let f = failed.into_inner().unwrap();
             if f.is_empty() { Ok(()) } else { Err(f.join("; ")) }
+        }
+        Some("air") => {
+            let n = a.get(1).ok_or("which recipe?")?;
+            let mut r = Json::parse(&std::fs::read_to_string(n).map_err(|e| format!("{n}: {e}"))?)?;
+            for k in ["cell", "secs", "settle"] { if let Some(v) = opt(&format!("--{k}")) { r.set(k, Json::parse(&v)?)?; } }
+            let num = |k: &str, d: f64| opt(k).map_or(Ok(d), |v| v.parse::<f64>().map_err(|_| format!("{k}: a number")));
+            let out = PathBuf::from(opt("--out").unwrap_or("out/air/take".into()));
+            if let Some(d) = out.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+            air::take(&r, Path::new(n).parent().unwrap_or(Path::new(".")), num("--speed", 30.0)?, num("--yaw", 0.0)?, &out)
+        }
+        Some("wind") => {
+            let n = a.get(1).ok_or("which recipe?")?;
+            let r = Json::parse(&std::fs::read_to_string(n).map_err(|e| format!("{n}: {e}"))?)?;
+            wind::build(&r, Path::new(&opt("--takes").unwrap_or("out/air".into())), Path::new(&opt("--out").unwrap_or("out/wind".into())))
         }
         None => server::serve(None, true),
         Some("serve") => server::serve(a.get(1).and_then(|p| p.parse().ok()), false),

@@ -39,6 +39,8 @@ The **guns** (sawn-off shotgun, .38 revolver, M16) are calculated from the prime
 engine_sim render pull --place street --out pull   # WAV files: mix and single sources
 engine_sim demo                                    # all scenarios and a page to listen, in out/listen
 engine_sim loops --out my_game/audio               # loops at 12 speeds on and off throttle, starter, catch, stop, for games
+engine_sim air wind.json --speed 30 --out out/air/f30   # air around and through a car model (graphics card)
+engine_sim wind wind.json --out my_game/audio/wind      # loops of wind and tyres from such takes
 engine_sim help                                    # everything else
 ```
 
