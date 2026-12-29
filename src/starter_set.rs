@@ -7,7 +7,7 @@
 //! scale, so that they keep their levels against each other.
 use crate::dsp;
 use crate::json::Json;
-use crate::loops::{file_level, for_the_ear, heard, recorder, sets, spl};
+use crate::loops::{file_level, for_the_ear, heard, recorder, sets, spl, tame};
 use crate::sim::{run, Grid, Take, Tele};
 use std::path::Path;
 
@@ -79,7 +79,7 @@ fn hear(t: &Take, e: &Json) -> Vec<Vec<Vec<f32>>> {
             high_pass(c, 26.0);
             high_pass(c, 26.0);
         }
-        recorder(e, i, x)
+        tame(e, &recorder(e, i, x), 48e3, false)
     }).collect()
 }
 

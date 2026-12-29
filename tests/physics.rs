@@ -323,13 +323,38 @@ fn loops_are_seamless() {
     assert!((a / b - 1.0).abs() < 0.12, "level {a} at the seam, {b} elsewhere");
 }
 
+/// Compression of the loops: a quiet one keeps its peaks, a loud one loses them down to the ceiling, both without a click where the
+/// circle closes and with their level ratio in the table untouched.
+#[test]
+fn peaks_are_rounded_off_only_where_it_is_loud() {
+    use engine_sim::loops::{pressed, tame};
+    let e = Json::parse(r#"{"loops":{"press":{"above":97,"ratio":2,"top":123,"crest":8,"look":0.006}}}"#).unwrap();
+    assert_eq!(pressed(&e, 90.0), 90.0);
+    assert!((pressed(&e, 123.0) - 110.0).abs() < 1e-9);
+    // pulses 100 times a second, 48 periods
+    let wave = |spl: f64| -> Vec<f32> {
+        let x: Vec<f64> = (0..23040).map(|i| (-((i % 480) as f64 / 25.0)).exp() - 0.052).collect();
+        let r = (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt();
+        x.iter().map(|v| (v / r * 2e-5 * 10f64.powf(spl / 20.0)) as f32).collect()
+    };
+    let crest = |x: &[f32]| 20.0 * (dsp::peak(x) as f64 / dsp::rms(x)).log10();
+    let quiet = wave(90.0);
+    assert_eq!(tame(&e, &[quiet.clone()], 48e3, true)[0], quiet);
+    let loud = wave(123.0);
+    let y = &tame(&e, &[loud.clone()], 48e3, true)[0];
+    assert!(crest(&loud) > 11.0 && (crest(y) - 8.0).abs() < 0.7, "{:.1} -> {:.1} dB", crest(&loud), crest(y));
+    // the first and the last period are treated alike
+    let n = y.len();
+    assert!((0..480).all(|i| (y[i] - y[n - 480 + i]).abs() < 1e-3 * dsp::peak(y)));
+}
+
 /// The recorder of the loops leaves quiet sound alone, cuts loud sound off at its level, and is only there where the engine asks for it.
 #[test]
 fn loops_are_recorded_at_a_fixed_level() {
     use engine_sim::loops::recorder;
     let tone = |db: f64| vec![(0..9600).map(|i| (2e-5 * 10f64.powf(db / 20.0) * (2.0 * PI * 200.0 * i as f64 / 48e3).sin()) as f32).collect::<Vec<f32>>()];
     let peak = |x: &[Vec<f32>]| 20.0 * (dsp::peak(&x[0][4800..9000]) as f64 / 2e-5).log10();
-    let e = engine("fastback_muscle", &[]);
+    let e = Json::parse(r#"{"loops":{"mics":{"bay":{"record":113},"exhaust":{"record":113}}}}"#).unwrap();
     assert!((peak(&recorder(&e, 0, tone(100.0))) - 100.0).abs() < 0.2);
     let loud = peak(&recorder(&e, 0, tone(125.0)));
     assert!((loud - 113.0).abs() < 1.0, "peak {loud} dB");

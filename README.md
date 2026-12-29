@@ -44,7 +44,7 @@ engine_sim wind wind.json --out my_game/audio/wind      # loops of wind and tyre
 engine_sim help                                    # everything else
 ```
 
-`loops` also writes the level of every loop as a GDScript table for Godot. All loops have 3072 samples per engine cycle, so one playback rate keeps them in step.
+`loops` also writes the level of every loop as a GDScript table for Godot. `loops.speeds` in the engine file chooses the speeds, `loops.press` compresses the range between idle and full throttle without cutting peaks off. All loops have 3072 samples per engine cycle, so one playback rate keeps them in step.
 
 ## Build
 

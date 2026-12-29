@@ -785,7 +785,11 @@ impl Net {
             o.plume = (o.plume + w * area * dt).min(2.0 * area * rad);
         } else {
             // inflow: Bernoulli drop with the entry loss of a sharp edge
-            let (tin, air, fuel) = if o.plume > 0.0 { (o.t, self.w_a[i] as f64, self.w_f[i] as f64) } else { (amb.t, amb.air, amb.fuel) };
+            // its own puff comes back first, more and more thinned with fresh air: an edge between hot and cold gas would click
+            // each time it passes the mouth
+            let own = { let x = (o.plume / (2.0 * area * rad)).clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) };
+            let mix = |hot: f64, cold: f64| cold + (hot - cold) * own;
+            let (tin, air, fuel) = (mix(o.t, amb.t), mix(self.w_a[i] as f64, amb.air), mix(self.w_f[i] as f64, amb.fuel));
             let rin = pf / (R * tin);
             for _ in 0..2 {
                 let drop = 0.5 * rin * w * w * 1.5;
