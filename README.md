@@ -55,6 +55,8 @@ cargo build --release        # target/release/engine_sim
 cargo test --release         # checks against theory, about 20 s
 ```
 
+On Windows, `run.cmd` builds what has changed and starts the simulator; `build.cmd` only builds, `build.cmd web` also makes the browser version. Both work with a double click.
+
 Browser version:
 
 ```
